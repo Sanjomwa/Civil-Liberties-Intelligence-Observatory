@@ -3,7 +3,7 @@ run_live_windows.py — LLM report-writer prototype (ADR-0010), live comparison 
 
 Extends run_baseline_comparison.py's single-hardcoded-window pattern to a
 list of real windows, all sourced from a live query against
-intelligence.acled_pressure_regimes (Kenya, 2023-06-01 through 2025-06-01 --
+intelligence.acled_pressure_regimes (Kenya, [withdrawn] through [withdrawn] --
 the range marts.fact_country_pressure_daily has real, non-null
 composite_pressure_score for every day, confirmed via BigQuery before this
 list was chosen).
@@ -39,7 +39,7 @@ from verify_report import verify_report
 
 COUNTRY = "Kenya"
 
-# All 11 windows fall entirely inside 2023-06-01..2025-06-01 (the range
+# All 11 windows fall entirely inside [withdrawn]..[withdrawn] (the range
 # marts.fact_country_pressure_daily has real data for every day, confirmed
 # live). 5 "something happened" spike windows (drawn from real
 # non-STABLE stretches in intelligence.acled_pressure_regimes, queried
@@ -49,16 +49,18 @@ COUNTRY = "Kenya"
 # highest with no real story to tell.
 WINDOWS = [
     {"label": "Finance Bill 2024 (flagship)", "week_start": "2024-05-11", "week_end": "2024-07-13"},
-    {"label": "2023-06 conflict spike", "week_start": "2023-06-03", "week_end": "2023-06-24"},
-    {"label": "2023-07 crisis spike", "week_start": "2023-07-08", "week_end": "2023-08-05"},
-    {"label": "2023-10 escalation spike", "week_start": "2023-10-07", "week_end": "2023-11-04"},
-    {"label": "2025-03 escalation spike", "week_start": "2025-03-08", "week_end": "2025-04-05"},
-    {"label": "STABLE: 2023-08/09", "week_start": "2023-08-12", "week_end": "2023-09-09"},
-    {"label": "STABLE: 2023-12/2024-01", "week_start": "2023-12-09", "week_end": "2024-01-06"},
-    {"label": "STABLE: 2024-03/04", "week_start": "2024-03-23", "week_end": "2024-04-20"},
-    {"label": "STABLE: 2024-10/11", "week_start": "2024-10-05", "week_end": "2024-11-02"},
-    {"label": "STABLE: 2024-12/2025-01", "week_start": "2024-12-07", "week_end": "2025-01-04"},
-    {"label": "STABLE: 2025-01/02", "week_start": "2025-01-18", "week_end": "2025-02-15"},
+    # Window labels and week ranges below were selected from ACLED-derived
+    # regime output and are masked ([withdrawn], Nov 2026).
+    {"label": "[withdrawn]", "week_start": "[withdrawn]", "week_end": "[withdrawn]"},
+    {"label": "[withdrawn]", "week_start": "[withdrawn]", "week_end": "[withdrawn]"},
+    {"label": "[withdrawn]", "week_start": "[withdrawn]", "week_end": "[withdrawn]"},
+    {"label": "[withdrawn]", "week_start": "[withdrawn]", "week_end": "[withdrawn]"},
+    {"label": "[withdrawn]", "week_start": "[withdrawn]", "week_end": "[withdrawn]"},
+    {"label": "[withdrawn]", "week_start": "[withdrawn]", "week_end": "[withdrawn]"},
+    {"label": "[withdrawn]", "week_start": "[withdrawn]", "week_end": "[withdrawn]"},
+    {"label": "[withdrawn]", "week_start": "[withdrawn]", "week_end": "[withdrawn]"},
+    {"label": "[withdrawn]", "week_start": "[withdrawn]", "week_end": "[withdrawn]"},
+    {"label": "[withdrawn]", "week_start": "[withdrawn]", "week_end": "[withdrawn]"},
 ]
 
 

@@ -3,7 +3,7 @@
 This project is a Bruin-orchestrated civil-liberties intelligence platform that reconstructs censorship pressure and digital repression indicators in Kenya using network measurements, political-pressure signals, and statistical intelligence layers.
 The system combines:
 • OONI network measurement evidence
-• ACLED political/conflict indicators
+• ACLED political/conflict indicators (withdrawn November 2026; code archived at `Archive/acled-pipeline/`)
 • Google Transparency reporting signals
 • legal/platform pressure modeling
 • protocol-level intelligence features
@@ -49,13 +49,9 @@ Used for:
 • HTTP interference patterns
 • protocol-level censorship indicators
 
-### ACLED
+### ACLED (withdrawn, November 2026)
 
-Used for:
-• protest activity
-• political unrest
-• conflict escalation
-• state-pressure indicators
+CLIO no longer uses ACLED data. ACLED was formerly used for protest, unrest and conflict-escalation indicators. Its pipeline code is archived, inert, at `Archive/acled-pipeline/` (see that folder's README).
 
 ### Google Transparency Signals
 
@@ -139,11 +135,7 @@ A plain-language entry point that states the platform's limits before any number
 
 ### National Stress Observatory
 
-High-level national observability surface showing:
-• censorship pressure windows
-• protocol instability
-• pressure escalation periods
-• historical stress trends
+OONI weekly anomalous and blocked rates per protocol (`features.ooni_weekly_signals`), shown side by side and never merged into one score. Its former ACLED-based composite pressure sections were removed in November 2026.
 What it demonstrates
 A country-scale analytical overview built from governed feature marts.
 
@@ -171,45 +163,9 @@ Network-level analytical decomposition and operator observability.
 
 ---
 
-### Protocol-Repression Correlation Engine
+### Withdrawn pages (history)
 
-Explores:
-• lag relationships
-• synchronized escalation
-• divergence states
-• pressure/censorship alignment
-Includes statistical guardrails:
-• sparse-window flags
-• confidence scoring
-• non-causality warnings
-• sample-quality controls
-What it demonstrates
-Explainable intelligence modeling with methodological safeguards.
-Two tabs: Protocol Drill-Down (one protocol over time) and Date Snapshot (every protocol on one date). Date Snapshot replaced the former separate Suppression Event Explorer page (TD-98).
-
----
-
-### Finance Bill 2024 Incident Reconstruction
-
-A case-study reconstruction of digital-pressure dynamics during the Kenya Finance Bill protests.
-Combines:
-• protocol anomalies
-• pressure escalation
-• temporal alignment
-• analytical interpretation
-What it demonstrates
-Real-world applicability of the platform during major civic events.
-
----
-
-### Pressure Attribution
-
-Breaks the composite pressure score for any date into its named, sourced drivers:
-• conflict drivers (ACLED, weekly; 75% of the composite)
-• platform drivers (Google Transparency Report, half-yearly; 25%)
-• same-date OONI network measurement, shown as independent corroboration and not part of the score
-What it demonstrates
-Attributable scores: every number traces back to the evidence behind it.
+Three pages were ACLED-based and were withdrawn in November 2026: the Protocol-Repression Correlation Engine, the Finance Bill 2024 Incident Reconstruction, and Pressure Attribution. Their code is archived, inert, at `Archive/acled-pipeline/streamlit/pages/`; see `Archive/acled-pipeline/README.md`.
 
 ---
 

@@ -85,7 +85,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 def materialize():
     base_path = PROJECT_ROOT / "data/dev/acled"
-    csv_file = base_path / "Africa_aggregated_data_up_to_week_of-2026-03-14.csv"
+    csv_file = base_path / "Africa_aggregated_data_up_to_week_of-[withdrawn].csv"
     parquet_out = base_path / "acled_conflict_events.parquet"
 
     print(f"📂 Reading ACLED CSV: {csv_file.name}")

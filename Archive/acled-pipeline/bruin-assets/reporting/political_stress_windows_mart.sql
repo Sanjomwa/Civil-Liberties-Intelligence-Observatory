@@ -43,9 +43,9 @@ description: |
   window (matching the old formula's historical CRITICAL/HIGH/ELEVATED
   trigger-frequency against the clean composite's own delta distribution)
   found the clean composite alone, once recalibrated, correctly classifies
-  the full 2024-06-22-through-06-28 peak week CRITICAL -- including
+  the full 2024-06-22-through-06-28 peak week [withdrawn] -- including
   2024-06-25, which the OONI-fused version actually misses. The two
-  detectors differed only on the 06-20/06-21 pre-storming ramp and a
+  detectors differed only on the [withdrawn] pre-storming ramp and a
   handful of isolated July days -- differences with no independent ground
   truth available to adjudicate as real signal vs. noise in the
   daily-varying OONI terms (the same per-event capture gap TD-67 already

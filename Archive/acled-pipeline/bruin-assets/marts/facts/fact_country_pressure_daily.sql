@@ -26,7 +26,7 @@ description: |
   Lumen-equivalent -- they are simply no longer arithmetic inputs to the
   composite. Pre-reweighting behavior (0.60/0.25/0.15, Lumen included) is
   documented as historical fact in TD-01's technical-debt-inventory.md row
-  and in ADR-0002's "5-6 floor" citation; neither has been rewritten to
+  and in ADR-0002's "[withdrawn] floor" citation; neither has been rewritten to
   look retroactively wrong -- both are annotated as describing the state
   before this change.
 

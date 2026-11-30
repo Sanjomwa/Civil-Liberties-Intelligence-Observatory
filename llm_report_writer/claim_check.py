@@ -1,3 +1,4 @@
+# lookup_regime / lookup_daily / count_weeks_at_or_above were ACLED-backed and are to be replaced in the non-ACLED rebuild (Nov 2026).
 """
 claim_check.py — LLM report-writer prototype (ADR-0010)
 

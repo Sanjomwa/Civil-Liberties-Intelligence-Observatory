@@ -58,7 +58,7 @@ description: |
   layer for these series is built, this should be revisited.
 
   HONESTY NOTE (read before trusting any single coefficient here): Kenya's
-  ACLED regime history is overwhelmingly STABLE (1,341 of 1,523 weeks,
+  ACLED regime history is overwhelmingly STABLE ([withdrawn] of [withdrawn] weeks,
   all-time), and the OONI overlap window (2023-06-01 to 2025-06-30, 110
   weeks) is no exception -- most 30-week rolling windows will see near-zero
   hierarchy variance and correctly resolve to NULL / ZERO_VARIANCE_WINDOW.

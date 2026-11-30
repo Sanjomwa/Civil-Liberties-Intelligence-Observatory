@@ -26,7 +26,6 @@ materialization:
 depends:
   - stg.lumen_requests
   - int.ooni_experiment_results
-  - stg.acled_conflict_events
   - stg.google_transparency_requests
   - stg.google_transparency_detailed
 @bruin */
@@ -38,8 +37,6 @@ WITH raw AS (
     -- Repointed off int.ooni_signals (retired 2026-07-06, TD-56) to the live
     -- OONI interpretation table; both expose the same country values.
     SELECT country FROM `int.ooni_experiment_results`
-    UNION DISTINCT
-    SELECT country FROM `stg.acled_conflict_events`
     UNION DISTINCT
     SELECT country FROM `stg.google_transparency_requests`
     UNION DISTINCT

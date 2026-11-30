@@ -31,7 +31,7 @@ PROJECT_ID = "encoded-joy-485413-k5"
 KENYA_TOTAL_ROWS = "[withdrawn]"
 KENYA_FLIPPED_ROWS = "[withdrawn]"
 
-# 2007-11-24 through 2008-01-12: the [withdrawn]-week run immediately preceding the
+# [withdrawn] through [withdrawn]: the [withdrawn]-week run immediately preceding the
 # Jan-Feb 2008 post-election violence window, all signal_valid = FALSE under
 # the current (buggy) flat gate. Confirmed live (2026-09-21): all three live
 # z-scores are NULL for all [withdrawn] weeks. On the shadow side, NOT all three are
@@ -40,8 +40,8 @@ KENYA_FLIPPED_ROWS = "[withdrawn]"
 # per-family flag TD-136's fix does not touch), and shadow_protest_pressure_z
 # is NULL for the first week only ([withdrawn], same per-family reason).
 # Only shadow_violence_pressure_z is non-NULL across the full [withdrawn] weeks.
-PRE_WINDOW_START = "2007-11-24"
-PRE_WINDOW_END = "2008-01-12"
+PRE_WINDOW_START = "[withdrawn]"
+PRE_WINDOW_END = "[withdrawn]"
 PRE_WINDOW_WEEK_COUNT = "[withdrawn]"
 PROTEST_STILL_NULL_WEEKS = "[withdrawn]"
 

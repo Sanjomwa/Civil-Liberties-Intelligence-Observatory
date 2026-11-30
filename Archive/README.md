@@ -4,6 +4,10 @@ This folder holds superseded documents — archived, not deleted, so the history
 
 `Archive/*.docx` files are gitignored (internal strategy/pricing material, kept out of the public repo deliberately — see `.gitignore`); the `.md` files below are plain historical documentation and are tracked normally.
 
+## 2026-11-30 — the ACLED pipeline code (`acled-pipeline/`)
+
+CLIO stopped using ACLED data in November 2026. The ACLED chain (Bruin assets, driver scripts, three withdrawn dashboard pages, two test files and five `llm_report_writer` modules) was moved, not deleted, to [`acled-pipeline/`](acled-pipeline/README.md). It is inert and holds no ACLED data. That folder's README has the file map, the reasons it does not run, and pointers to the ADRs and TDs. Unlike the documents below, this entry is code, kept as an engineering record. Do not restore it without the owner's decision.
+
 ## 2026-07-12 — seven pre-restructure `docs/` root files (TD-23, TD-24)
 
 These predate the `docs/00-07` numbered structure adopted after the Project Zero Review, and describe an earlier state of the project (a Kimball/CLRI-style dimensional model, mock Lumen data instead of the current synthetic-but-pipeline-integrated version, a Cloud Run deployment target that was never built, dashboard names that don't match the current 9 Streamlit pages). None were deleted outright — moved here per this project's own archive-not-delete convention.

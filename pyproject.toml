@@ -51,7 +51,7 @@ streamlit = [
 
 [tool.ruff]
 # Frozen, hash-published files (ADR-0016 Step 4/5); never edited, so never linted.
-extend-exclude = ["registrations"]
+extend-exclude = ["registrations", "Archive"]
 
 [tool.ruff.lint]
 # Pin the enabled rule set explicitly. ruff 0.16.0 changed its own default

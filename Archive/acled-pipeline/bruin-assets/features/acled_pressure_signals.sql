@@ -83,7 +83,7 @@ description: |
   flat OR across all per-family AND global flags, not the global flags
   alone — so a sparse or zero-variance condition in any one family
   currently suppresses all three z-scores together, not just its own.
-  This affects roughly 37% of Kenya's backfilled weeks (564 of 1,523).
+  This affects roughly [withdrawn] of Kenya's backfilled weeks ([withdrawn] of [withdrawn]).
   This is a known, deliberate deferral pending a quantified decision on
   whether to loosen the code to match this spec — not an oversight this
   comment is unaware of. See technical-debt-inventory.md TD-136 for
@@ -456,7 +456,7 @@ columns:
     type: float
     description: |
       Share of source rows missing population_exposure.
-      Systematically high pre-2017. Not a quality failure.
+      Systematically high pre-[withdrawn]. Not a quality failure.
 
   - name: ambiguous_event_share
     type: float

@@ -36,22 +36,6 @@ never contents (ADR-0005's own closing limitation). A green run here means
 "the numbers are right." Quality checks (`bruin run` executes `main` and
 `checks` by default) and `pytest` remain separate obligations.
 
-It also cannot cascade through intelligence.acled_pressure_regimes. That
-asset is `strategy: merge` under an EXECUTION CONTRACT of exactly one
-country x one new week x one execution, and its upstream precondition
-check (intelligence.acled_pressure_regimes_precondition_check) calls
-ERROR() when more than one week is in scope -- which is every run that
-uses pipeline.yml's default `target_week=""`. A cascade that reaches it
-therefore aborts there and leaves everything below it unbuilt. This
-script refuses up front instead of discovering that mid-cascade; see
---allow-contract-bound and the remediation text it prints.
-
-Verified live 2026-08-16 (ADR-0012 build session) against bruin
-v0.11.664: `bruin run assets/intelligence/acled_pressure_regimes_precondition.sql`
-with no --var override (default target_week="") fails exactly as
-predicted -- "Found 1523 distinct week_start_date value(s) for
-target_week=<unset>" -- confirming this refusal is not theoretical.
-
 EXIT CODES
 ----------
     0  cascade succeeded and the staleness check passed
@@ -96,8 +80,7 @@ STALENESS_SCRIPT = STALENESS_DIR / "check_materialization_staleness.py"
 sys.path.insert(0, str(STALENESS_DIR))
 
 # Reused, not reimplemented: one parser of `bruin internal parse-pipeline`
-# output, with one defensive shape check, in one place. Mirrors the way
-# steady_state/run_acled_regime_week.py imports from the backfill script.
+# output, with one defensive shape check, in one place.
 from check_materialization_staleness import parse_pipeline  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s",
@@ -111,23 +94,11 @@ EXIT_REFUSED = 3
 EXIT_BRUIN_FAILED = 4
 
 # Assets that must not be reached by an ordinary --downstream cascade,
-# with the remediation for each. Keyed by declared asset name.
-CONTRACT_BOUND_ASSETS = {
-    "intelligence.acled_pressure_regimes": (
-        "strategy: merge, under the EXECUTION CONTRACT in its own header "
-        "(one country x one new week x one execution). A cascade carrying "
-        "pipeline.yml's default target_week=\"\" trips its precondition "
-        "check (ERROR) and stops there, leaving every asset below it "
-        "unbuilt.\n"
-        "        Remediation: rebuild the chain UP TO features."
-        "acled_pressure_signals with this script, then advance the regime "
-        "table with scripts/steady_state/run_acled_regime_week.py (one new "
-        "week) or scripts/historical_initializer/"
-        "backfill_acled_pressure_regimes.py (sequential replay -- hours, "
-        "1,523 weeks for Kenya), then run this script again from "
-        "intelligence.acled_pressure_regimes to cascade the marts."
-    ),
-}
+# with the remediation for each. Keyed by declared asset name. Empty since
+# the only entry (a merge-strategy asset under a one-week execution
+# contract) was archived to Archive/acled-pipeline/ in November 2026; the
+# mechanism is kept for any future asset with the same constraint.
+CONTRACT_BOUND_ASSETS: dict[str, str] = {}
 
 # TD-100/ADR-0013 (steps 1-4): a printed reminder, not a gate -- verified
 # live (2026-08-20) that the published verdict table's own dependency chain
@@ -162,12 +133,12 @@ def read_asset_name(path: Path) -> str:
     """Extract the declared `name:` from an asset file's @bruin header.
 
     The terminator is matched as `@bruin */` or `@bruin \"\"\"`, not a bare
-    `@bruin`: assets/intelligence/acled_pressure_regimes.sql contains the
-    literal string "@bruin" inside its description prose (line 106, "this
-    asset's @bruin header"), and a naive non-greedy match to the next bare
-    "@bruin" truncates the header before `depends:`. Verified against that
-    exact file 2026-08-16: the terminator-aware regex correctly skips the
-    false match and resolves the real header at line 255.
+    `@bruin`: an asset's description prose can contain the literal string
+    "@bruin" (e.g. "this asset's @bruin header"), and a naive non-greedy
+    match to the next bare "@bruin" would truncate the header before
+    `depends:`. The terminator-aware regex skips such false matches and
+    resolves the real header (verified 2026-08-16 against an asset, since
+    archived, whose description contained that string).
     """
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
@@ -306,8 +277,7 @@ def check_ooni_verdict_reminder(names: set[str]) -> None:
 def run_bruin(asset_path: Path, passthrough: list[str]) -> int:
     """Invoke `bruin run --downstream <asset>`, streaming output live.
 
-    Output is deliberately NOT captured (unlike backfill_acled_pressure_
-    regimes.py, which captures per-week): a cascade can take minutes and
+    Output is deliberately NOT captured: a cascade can take minutes and
     the operator needs to see per-asset progress as it happens.
     """
     cmd = ["bruin", "run", "--downstream", str(asset_path), *passthrough]

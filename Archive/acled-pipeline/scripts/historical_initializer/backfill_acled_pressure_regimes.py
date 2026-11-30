@@ -16,7 +16,7 @@ WHY THIS APPROACH
 -----------------
 The intelligence asset is a stateful regime engine. Persistence-dependent
 classifications (REPRESSION, CONTESTATION, MOBILISATION, CONFLICT) require
-consecutive qualifying weeks to fire. Running all 1523+ weeks in a single
+consecutive qualifying weeks to fire. Running all [withdrawn] weeks in a single
 Bruin execution means every week's persistence context join finds nothing
 (the table was empty at execution start), producing is_first_observation_week
 = TRUE for every row and suppressing all persistence-dependent regimes.

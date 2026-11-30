@@ -69,10 +69,6 @@ def synthetic_data_notice(sources):
 # Neither should be merged into the other.
 
 ATTRIBUTION_SOURCES = {
-    "ACLED": {
-        "name": "ACLED (Armed Conflict Location & Event Data Project)",
-        "url": "https://acleddata.com",
-    },
     "OONI": {
         "name": "OONI (Open Observatory of Network Interference)",
         "url": "https://ooni.org",
@@ -80,15 +76,6 @@ ATTRIBUTION_SOURCES = {
         "license_url": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
     },
 }
-
-
-ACLED_ATTRIBUTION_HTML = (
-    "Source: Armed Conflict Location &amp; Event Data (ACLED), "
-    "acleddata.com. Aggregated weekly data for Kenya, release covering "
-    "weeks up to 2026-03-14, accessed March 2026. CLIO transformed the "
-    "data into a log-scaled, experimental composite index; "
-    "no ACLED records or raw counts are shown."
-)
 
 
 def _format_access_date(value):
@@ -105,14 +92,13 @@ def _format_access_date(value):
 
 def attribution_footer(sources, snapshot_at=None):
     """
-    TD-63 / ADR-0007: renders source attribution for ACLED- and/or
-    OONI-derived data shown on this page, satisfying ACLED's Attribution
-    Policy (source name, link, access date) and OONI's CC BY-NC-SA 4.0
-    Section 3(a) (attribution to the licensor, license name + link,
-    indication of changes made to the licensed material -- CLIO's
+    TD-63 / ADR-0007: renders source attribution for OONI-derived data
+    shown on this page, satisfying OONI's CC BY-NC-SA 4.0 Section 3(a)
+    (attribution to the licensor, license name + link, indication of
+    changes made to the licensed material -- CLIO's
     aggregation/classification is that indication).
 
-    `sources` is a list that may contain "ACLED" and/or "OONI"; any other
+    `sources` is a list that may contain "OONI"; any other
     value is ignored (e.g. Google Transparency Report attribution is a
     separate, not-yet-resolved question -- TD-64 -- and deliberately not
     claimed here). `snapshot_at` should be the same per-page freshness
@@ -132,9 +118,7 @@ def attribution_footer(sources, snapshot_at=None):
     # literal, unparsed text instead of a link.
     parts = []
 
-    # Item 29: ACLED gets its own verbatim statement below, so it is left
-    # out of this generic line rather than attributed twice.
-    for key in [k for k in known if k != "ACLED"]:
+    for key in known:
         src = ATTRIBUTION_SOURCES[key]
         piece = f'<a href="{src["url"]}" target="_blank">{src["name"]}</a>'
 
@@ -163,14 +147,5 @@ def attribution_footer(sources, snapshot_at=None):
         if parts:
             st.markdown(
                 f'<div class="clio-attribution">{" | ".join(segments)}</div>',
-                unsafe_allow_html=True,
-            )
-
-        # Item 29 (2026-11-16): ACLED's full attribution statement, rendered
-        # verbatim as its own block on every page that passes "ACLED".
-        # "&" is escaped because this sits inside a raw HTML div.
-        if "ACLED" in known:
-            st.markdown(
-                f'<div class="clio-attribution">{ACLED_ATTRIBUTION_HTML}</div>',
                 unsafe_allow_html=True,
             )

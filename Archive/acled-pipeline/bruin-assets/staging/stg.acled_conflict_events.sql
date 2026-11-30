@@ -28,7 +28,7 @@ description: |
 
   week_start_date is the Saturday anchor of that week (verified
   empirically against the materialised table for ADR-0002 step (e) --
-  100% of rows fall on a Saturday; this comment previously and
+  [withdrawn] of rows fall on a Saturday; this comment previously and
   incorrectly claimed Monday).
   It is NOT an individual event date.
   Minimum detectable lag in downstream analysis = 7 days.
@@ -53,7 +53,7 @@ description: |
 
   population_exposure_missing:
     TRUE when population_exposure IS NULL.
-    Coverage is systematically absent pre-2017.
+    Coverage is systematically absent pre-[withdrawn].
     Downstream assets must NOT coalesce to 0.
     Confidence must degrade explicitly when this flag is TRUE.
 
@@ -175,7 +175,7 @@ columns:
     type: boolean
     description: |
       TRUE when population_exposure IS NULL.
-      Systematic absence pre-2017 — not random missingness.
+      Systematic absence pre-[withdrawn] — not random missingness.
       Downstream confidence must degrade when TRUE.
     checks:
       - name: not_null
