@@ -2,7 +2,7 @@
 
 > A historical observatory that shows internet-measurement results (OONI) and platform takedown-request counts (Google Transparency Report), and derives confidence-qualified, partly experimental indicators of civil-liberties pressure from them. The data is historical: OONI measurements run to June 2025. Kenya is the current pilot country — the methodology is built to generalize, not to stay Kenya-only.
 >
-> **ACLED: use withdrawn in November 2026 pending ACLED's review; ACLED-derived content has been removed from the dashboard and repository.** CLIO previously also used ACLED's weekly aggregated conflict and protest data; sections below that describe ACLED-based pages and indicators are kept as a historical record and do not describe the current dashboard.
+> **ACLED: use withdrawn in November 2026; CLIO no longer uses ACLED data; ACLED-derived content has been removed from the dashboard and repository.** CLIO previously also used ACLED's weekly aggregated conflict and protest data; sections below that describe ACLED-based pages and indicators are kept as a historical record and do not describe the current dashboard.
 
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![Bruin](https://img.shields.io/badge/Bruin-Orchestration-FF9900?style=for-the-badge)](https://getbruin.com/)
@@ -44,9 +44,9 @@ The result is a reference architecture for civil-liberties observability and ana
 
 ## Case Study: Finance Bill 2024
 
-> Withdrawn in November 2026: this case study's dashboard page is ACLED-based and has been removed from the dashboard pending ACLED's review. The description below is kept as a historical record.
+> Withdrawn in November 2026: this case study's dashboard page is ACLED-based and has been removed from the dashboard. The description below is kept as a historical record.
 
-CLIO's main case study looks at Kenya's June–July 2024 Finance Bill protest period. The dashboard page reports what the retired rolling correlation between OONI protocol anomalies and the composite pressure index (experimental; ACLED weekly conflict data (share: [withdrawn]), Google Transparency (share: [withdrawn]), no OONI input) showed for that window: no protocol-day row reached the moderate or strong threshold, a null result for that method, which CLIO has since retired (ADR-0016). The page also notes that the [withdrawn] June 2024 disruption was mainly a drop in connectivity, which OONI's app tests largely cannot see, so the page cannot assess it. An earlier version of the report cited a same-day spike in high-confidence DNS-blocking signals concentrated on Signal as OONI evidence for the window; it was retracted in July [withdrawn] because a classification bug had counted Signal's own health-check hostname (`uptime.signal.org`, which always resolves to loopback) as blocking. With the bug fixed, the count for that day is zero. Separately, ACLED's experimental regime classifier (computed in the pipeline; its labels are not shown on the dashboard until they are validated) labels the week of the Bill's May [withdrawn] 2024 tabling [withdrawn] and the week Parliament was stormed [withdrawn]; that was checked against windows chosen after the fact, which is not validation, and the classifier has known misses (see `docs/02-architecture/methodology.md`).
+CLIO's main case study looks at Kenya's June–July 2024 Finance Bill protest period. The dashboard page reported what the retired rolling correlation between OONI protocol anomalies and the composite pressure index (experimental; ACLED weekly conflict data (share: [withdrawn]), Google Transparency (share: [withdrawn]), no OONI input) showed for that window: no protocol-day row reached the moderate or strong threshold, a null result for that method, which CLIO has since retired (ADR-0016). The page also notes that the [withdrawn] June 2024 disruption was mainly a drop in connectivity, which OONI's app tests largely cannot see, so the page cannot assess it. An earlier version of the report cited a same-day spike in high-confidence DNS-blocking signals concentrated on Signal as OONI evidence for the window; it was retracted in July [withdrawn] because a classification bug had counted Signal's own health-check hostname (`uptime.signal.org`, which always resolves to loopback) as blocking. With the bug fixed, the count for that day is zero. Separately, ACLED's experimental regime classifier (computed in the pipeline; its labels are not shown on the dashboard until they are validated) labels the week of the Bill's May [withdrawn] 2024 tabling [withdrawn] and the week Parliament was stormed [withdrawn]; that was checked against windows chosen after the fact, which is not validation, and the classifier has known misses (see `docs/02-architecture/methodology.md`).
 
 The page's figures were re-checked against BigQuery when it was written. Lumen/legal-pressure data is deliberately excluded from the report, since it remains synthetic pending a real Lumen export — see "Data Licensing & Attribution" below. The full analysis is built as `streamlit/pages/finance_bill_2024_incident_report.py`; see "Hosted Dashboard" below for current access status.
 
@@ -54,42 +54,28 @@ The page's figures were re-checked against BigQuery when it was written. Lumen/l
 
 ## Dashboard Showcase
 
-> November 2026: the Finance Bill 2024, Pressure Attribution and Protocol Anomalies vs. Composite Index pages are withdrawn (ACLED-based), and the ACLED-based sections of the other pages are switched off. Their descriptions below are kept as a historical record.
+> November 2026: the Finance Bill 2024, Pressure Attribution and Protocol Anomalies vs. Composite Index pages are withdrawn (ACLED-based), and the ACLED-based sections of the other pages are switched off. CLIO no longer uses ACLED data. The pages below are the ones still in the dashboard's navigation.
+
+- *Finance Bill 2024 (retired method)* (withdrawn November 2026; it was ACLED-based).
+- *Pressure Attribution* (withdrawn November 2026; it was ACLED-based).
+- *Protocol Anomalies vs. Composite Index* (withdrawn November 2026; it was ACLED-based).
 
 ### Welcome / What CLIO Is
 
 (screenshot withdrawn, Nov 2026)
 
-What CLIO is and isn't — an observatory showing ACLED's weekly aggregated conflict data, OONI internet-measurement data, and platform takedown-request counts side by side, with confidence-qualified indicators derived from them, currently piloted in Kenya.
+What CLIO is and isn't — network-measurement results from OONI probes, with confidence-qualified indicators derived from them.
 
 ---
 
-### Finance Bill 2024 (retired method)
-
-(screenshot withdrawn, Nov 2026)
-
-A case study of what the retired rolling-correlation method showed for the June–July 2024 Finance Bill protest period — a null result for that method — and why the method was retired (ADR-0016).
-
 <details>
-<summary>Six more dashboard pages</summary>
+<summary>Four more dashboard pages</summary>
 
 ### National Stress Observatory
 
 (screenshot withdrawn, Nov 2026)
 
-Country-level view of the composite pressure index (experimental), driven primarily by ACLED conflict intensity with platform-pressure signals alongside it, shown as an experimental value that has not been validated, with OONI protocol-escalation load and OONI weekly anomalous/blocked rates shown alongside (not combined into it). Pressure band labels (MODERATE/ELEVATED/SEVERE) and ACLED regime labels are hidden until they are validated against a pre-specified list of events.
-
-### Pressure Attribution
-
-(screenshot withdrawn, Nov 2026)
-
-Splits CLIO's composite pressure index (experimental) for a chosen date into its two arithmetic inputs (ACLED weekly conflict intensity, Google Transparency platform pressure), with that day's OONI measurements shown alongside rather than as a composite input. This shows how the number was derived; it does not explain why conditions were as they were.
-
-### Protocol Anomalies vs. Composite Index
-
-(screenshot withdrawn, Nov 2026)
-
-Compares protocol-level OONI anomaly measures with the composite pressure index: the rolling correlation between them and the measures derived from it — all labelled as retired (ADR-0016) and no longer used for findings — and how far the two series diverge; a second tab shows every protocol's values on one chosen date.
+Country-level view of the composite pressure index (experimental), which was driven primarily by ACLED conflict intensity (switched off, November 2026) with platform-pressure signals alongside it, shown as an experimental value that has not been validated, with OONI protocol-escalation load and OONI weekly anomalous/blocked rates shown alongside (not combined into it). Pressure band labels (MODERATE/ELEVATED/SEVERE) and ACLED regime labels were hidden until they could be validated against a pre-specified list of events; the ACLED-based parts were switched off in November 2026.
 
 ### Protocol Intelligence
 
@@ -115,7 +101,7 @@ Methodology view documenting how sparse data, confidence weighting, variance che
 
 ## Hosted Dashboard
 
-Streamlit deployment (the app is hosted; the data it shows is historical — OONI to June 2025, ACLED weeks to 2026-03-14):
+Streamlit deployment (the app is hosted; the data it shows is historical — OONI to June 2025):
 
 https://civil-lliberties-intelligence-observatory-toafjdj5xoc.streamlit.app/
 
@@ -150,10 +136,10 @@ Key intelligence surfaces (7 pages beyond Welcome):
 
 ```mermaid
 flowchart LR
-    Sources["OONI, ACLED, Google Transparency, Lumen-style data"]
+    Sources["OONI, Google Transparency, Lumen-style data"]
     Ingest["Python ingestion and Parquet normalization"]
     Warehouse["BigQuery staging, facts, dimensions, features"]
-    Intelligence["ACLED conflict-regime classification, protocol regimes, lag relationships, pressure correlation"]
+    Intelligence["protocol regimes, lag relationships"]
     Reporting["Dashboard-facing reporting marts"]
     Contracts["Streamlit query services and dataframe contracts"]
     Dashboard["Streamlit intelligence observatory"]
@@ -175,7 +161,7 @@ Design principles:
 - Normalize BigQuery date and timestamp types before dashboard validation.
 - Treat the system as historical reconstruction, not live surveillance.
 
-**What DuckDB actually does here:** it is not a local analytics/querying layer a developer runs ad hoc — it's the connection Bruin's own CLI uses to execute this pipeline's `type: python` ingestion assets (the `duckdb-parquet` connection declared in `.bruin.yml`/`Bruin/pipeline.yml`), most visibly at the raw→load Parquet boundary (`raw.acled_conflict_events`, `raw.ooni_conflict_measurements`, and similar assets). Each of those assets runs inside its own ephemeral `uv`-managed environment that Bruin builds per `Bruin/requirements.txt` — a separate dependency surface from the top-level `pyproject.toml`/`uv.lock`, which governs local dev tooling (tests, Streamlit, `scripts/`) instead. Confirmed empirically 2026-08-02: `bruin run` against a `duckdb-parquet`-connected asset installs and uses whatever version `Bruin/requirements.txt` pins, independent of what (if anything) is installed in the top-level Python environment.
+**What DuckDB actually does here:** it is not a local analytics/querying layer a developer runs ad hoc — it's the connection Bruin's own CLI uses to execute this pipeline's `type: python` ingestion assets (the `duckdb-parquet` connection declared in `.bruin.yml`/`Bruin/pipeline.yml`), most visibly at the raw→load Parquet boundary (`raw.acled_conflict_events` (switched off, November 2026), `raw.ooni_conflict_measurements`, and similar assets). Each of those assets runs inside its own ephemeral `uv`-managed environment that Bruin builds per `Bruin/requirements.txt` — a separate dependency surface from the top-level `pyproject.toml`/`uv.lock`, which governs local dev tooling (tests, Streamlit, `scripts/`) instead. Confirmed empirically 2026-08-02: `bruin run` against a `duckdb-parquet`-connected asset installs and uses whatever version `Bruin/requirements.txt` pins, independent of what (if anything) is installed in the top-level Python environment.
 
 ## Engineering Reliability Controls
 
@@ -208,14 +194,14 @@ Generated from the repository's tracked files (`git ls-files`), not the local wo
 |   |   |-- agreement_check/          # OONI classification agreement-check panel (ADR-0013,
 |   |   |                             # workflow_dispatch only -- cron permanently disabled)
 |   |   |-- country_literal_check/    # CI guard against hardcoded country literals
-|   |   |-- historical_initializer/   # ACLED regime engine backfill driver
+|   |   |-- historical_initializer/   # ACLED regime engine backfill driver (switched off, Nov 2026)
 |   |   |-- safe_run/                 # Cascade-safe materialize wrapper (ADR-0012) -- the
 |   |   |                             # only sanctioned way to run `bruin run` in this repo
 |   |   |-- staleness_check/          # Materialization-staleness CI guard
 |   |   `-- steady_state/             # Resolves and runs the single next unprocessed
-|   |                                 # ACLED regime week (TD-38) -- never bare `bruin run`
+|   |                                 # ACLED regime week (TD-38) -- never bare `bruin run` (switched off, Nov 2026)
 |   `-- assets/
-|       |-- ingest/          # Raw source ingestion assets (OONI, ACLED, Google, Lumen)
+|       |-- ingest/          # Raw source ingestion assets (OONI, Google, Lumen; ACLED switched off Nov 2026)
 |       |-- load/            # GCS and BigQuery external table loaders
 |       |-- staging/         # Source normalization models
 |       |-- intermediate/    # Cross-source preparation models
@@ -319,14 +305,13 @@ Generated from the repository's tracked files (`git ls-files`), not the local wo
 |   |   |-- charts.py
 |   |   |-- kpis.py
 |   |   |-- status.py
-|   |   `-- trust.py          # ACLED/OONI attribution footer
+|   |   `-- trust.py          # ACLED/OONI attribution footer (ACLED part switched off, Nov 2026)
 |   `-- assets/
 |       |-- annotations/
 |       `-- methodology/
 |           `-- thresholds.yml
 |-- tests/
 |   |-- fixtures/
-|   |   |-- acled_regimes_golden/                                  # Finance Bill 2024, Jan-Feb 2008
 |   |   |-- ooni_dnscheck_bootstrap_classification/
 |   |   |-- ooni_signal_probe_version_discard/
 |   |   |-- ooni_weekly_golden/
@@ -334,7 +319,7 @@ Generated from the repository's tracked files (`git ls-files`), not the local wo
 |   |   |-- ooni_whatsapp_registration_accessible_classification/
 |   |   `-- ooni_whatsapp_web_accessible_classification/
 |   |-- test_contracts.py                    # Dashboard contract validation tests
-|   |-- test_acled_pressure_regimes_golden.py
+|   |-- test_acled_pressure_regimes_golden.py  # (skipped; ACLED fixtures removed Nov 2026)
 |   |-- test_ooni_confirmed_guard.py
 |   |-- test_ooni_dns_bogon_classification.py
 |   |-- test_ooni_dns_canary_classification.py
@@ -473,12 +458,12 @@ Four sources feed the pipeline. Their raw-ingest assets expect real, specific lo
 
 | Source | Required? | Where to get it | Exact expected path |
 |---|---|---|---|
-| **ACLED** | No — ACLED: use withdrawn in November 2026 pending ACLED's review; ACLED-derived content has been removed from the dashboard and repository. (Previously fed the conflict-pressure/regime-classifier chain.) | [ACLED's Data Export Tool](https://acleddata.com/data-export-tool/) (free registration required for non-commercial use; a separate paid Commercial License Agreement applies for commercial use — see `docs/02-architecture/data_sources.md`) | `data/dev/acled/Africa_aggregated_data_up_to_week_of-2026-03-14.csv` |
+| **ACLED** | No — ACLED: use withdrawn in November 2026; CLIO no longer uses ACLED data; ACLED-derived content has been removed from the dashboard and repository. (Previously fed the conflict-pressure/regime-classifier chain.) | [ACLED's Data Export Tool](https://acleddata.com/data-export-tool/) (free registration required for non-commercial use; a separate paid Commercial License Agreement applies for commercial use — see `docs/02-architecture/data_sources.md`) | `data/dev/acled/Africa_aggregated_data_up_to_week_of-2026-03-14.csv` |
 | **OONI** | Yes — feeds the protocol/censorship-measurement chain, the dashboard's primary evidence source | OONI's public S3 bucket, `s3://ooni-data-eu-fra/raw/<YYYYMMDD>/` (no account needed), fetched with `scripts/download_ooni.ps1` (`aws s3 sync --no-sign-request`, Kenya only; set the start date and folder at the top of the script, then move the files to the path at right). CLIO's corpus contains six test types: dnscheck, WhatsApp, Telegram, Psiphon, Signal and Tor. Web Connectivity and Facebook Messenger were missing because the script's patterns used `web_connectivity`/`facebook_messenger`, while the bucket's folders are `webconnectivity`/`facebookmessenger`; the script now uses the folder names, with Web Connectivity off by default because of its size (about 90 GB compressed for this window). **Web Connectivity and Facebook Messenger are not in the corpus**, although OONI holds about 5.1 million and 51,000 Kenya measurements of them for 2023-06-01 to 2025-06-30 (OONI aggregation API, checked 2026-11-05). CLIO's OONI layer therefore does not cover website blocking. | `.jsonl.gz` files under `data/dev/ooni/ooni-kenya-censorship/`, normalized by `raw.ooni_conflict_measurements` into `data/dev/ooni/ooni_measurements.parquet` |
 | **Google Transparency Report** | Feeds `platform_pressure_score` and the pressure-attribution platform-drivers mart; the pipeline can be scoped to skip it (see below) | Google's Transparency Report government-requests pages, CSV export per report type (no official bulk API confirmed — see `docs/02-architecture/data_sources.md`) | `data/dev/google/google-government-removal-requests.csv` and `data/dev/google/google-government-detailed-removal-requests.csv` |
 | **Lumen** | No — nothing to obtain | N/A. `raw.lumen_requests` fabricates its rows in code (`np.random.seed(42)`, deterministic); it does not read any external file. This branch is also formally excluded from the composite pressure score (ADR-0004) — it materializes but nothing live reads it. | N/A |
 
-**A real, disclosed reproducibility limitation:** the raw source files under `data/dev/` are not in this repository; you have to obtain them yourself. The ingest and load scripts find them relative to the repository root (`Path(__file__).resolve().parents[3]`), so a clone at any location works once the files are in place. **If you don't have ACLED registration, or haven't downloaded the OONI files with `scripts/download_ooni.ps1`, you cannot reproduce the full pipeline end-to-end** — this is a genuine boundary, not a "just clone and run" claim. A partial run scoped to whichever source(s) you do have real data for is possible via Bruin's `--selector`/`--exclude-tag`/`--tag` flags (`bruin run --help`), since Bruin's DAG only materializes an asset once its declared dependencies exist — running the full `pipeline.yml` default against incomplete source data will halt at the first missing upstream asset, not degrade gracefully.
+**A real, disclosed reproducibility limitation:** the raw source files under `data/dev/` are not in this repository; you have to obtain them yourself. The ingest and load scripts find them relative to the repository root (`Path(__file__).resolve().parents[3]`), so a clone at any location works once the files are in place. **If you haven't downloaded the OONI files with `scripts/download_ooni.ps1`, you cannot reproduce the full pipeline end-to-end** — this is a genuine boundary, not a "just clone and run" claim. A partial run scoped to whichever source(s) you do have real data for is possible via Bruin's `--selector`/`--exclude-tag`/`--tag` flags (`bruin run --help`), since Bruin's DAG only materializes an asset once its declared dependencies exist — running the full `pipeline.yml` default against incomplete source data will halt at the first missing upstream asset, not degrade gracefully.
 
 See `docs/02-architecture/data_sources.md` for full per-source licensing, grain, and known-limitation detail, and `docs/02-architecture/data-modelling.md` for schema/modeling detail.
 
@@ -546,13 +531,13 @@ Expected NumPy version:
 
 ## Data Model and Methodology
 
-Four sources feed the pipeline today — OONI, ACLED, Google Transparency Report, and a currently-synthetic, benched Lumen branch — through seven layers (raw → staging → intermediate → features → intelligence → marts → reporting). Full detail lives in three dedicated documents rather than duplicated here, so this section doesn't become a second, silently-drifting copy of them:
+The pipeline was built around four sources (OONI, ACLED, Google Transparency Report, and a currently-synthetic, benched Lumen branch). ACLED's assets were switched off in November 2026 and CLIO no longer uses ACLED data; the other sources run through seven layers (raw → staging → intermediate → features → intelligence → marts → reporting). Full detail lives in three dedicated documents rather than duplicated here, so this section doesn't become a second, silently-drifting copy of them:
 
 The repository also holds a prototype AI-assisted report writer, `llm_report_writer/` (ADR-0010). It is designed to draft narrative report text only from CLIO's own already-computed marts — never a new fact sourced from outside CLIO — with every generated claim re-checked against the exact mart row it cites, plus a completeness check that a report citing synthetic-derived data (e.g. Lumen) must include the required disclosure. It has been run live only in a one-off evaluation (2026-08-03: drafts for 11 historical windows compared with a template baseline, plus one follow-up spot-check; see `decision-log.md`), producing internal drafts, not published reports. It is not part of the dashboard, sits outside Bruin's DAG, and is not run by the pipeline or on a schedule.
 
 - **[`docs/02-architecture/data_sources.md`](docs/02-architecture/data_sources.md)** — every source's real grain, licensing status, and ingestion path, plus which additional sources (STOP/Access Now, CPJ, IODA, Freedom House) are recommended but not yet ingested.
 - **[`docs/02-architecture/data-modelling.md`](docs/02-architecture/data-modelling.md)** — the live dimension/fact/reporting schema, with a Mermaid ER diagram generated from the actual BigQuery schema, and a documented gotcha (two different `composite_pressure_score` formulas share a column name across two tables — see that doc before assuming which one you're reading).
-- **[`docs/02-architecture/erd-lineage.md`](docs/02-architecture/erd-lineage.md)** — the full pipeline dependency graph per source, generated from the live Bruin DAG, including the two guardrails that keep it from silently corrupting (the ACLED regime engine's execution-order precondition, and the materialization-staleness CI check).
+- **[`docs/02-architecture/erd-lineage.md`](docs/02-architecture/erd-lineage.md)** — the full pipeline dependency graph per source, generated from the live Bruin DAG, including the two guardrails that keep it from silently corrupting (the ACLED regime engine's execution-order precondition, switched off in November 2026, and the materialization-staleness CI check).
 
 ### Statistical Methodology
 
@@ -566,7 +551,7 @@ Core methods:
 - Confidence weighting gives stronger influence to higher-quality observations.
 - Variance guardrails suppress correlation claims when statistical windows collapse.
 - Protocol inference evaluates DNS, HTTP, TCP, and TLS regime behavior.
-- Pressure correlation modeling aligns protocol anomalies with national pressure signals.
+- Retired: Pressure correlation modeling aligns protocol anomalies with national pressure signals.
 
 > **Retired pending removal (2026-11-14, ADR-0016).** The rolling OONI–pressure correlation is no longer used for findings. It is being replaced by an episode-based method; see [ADR-0016](docs/02-architecture/adr/0016-episode-based-method-replaces-rolling-correlation.md).
 
@@ -614,7 +599,7 @@ ruff check .
 
 Run commands and asset names tell you validation *exists*; they don't tell you what's actually been checked or what came back. This section states that plainly, with real numbers, not vague claims — full detail lives in `docs/02-architecture/technical-debt-inventory.md` and `docs/02-architecture/decision-log.md`; this is the top-line summary, not a duplicate of either.
 
-**ACLED regime classifier — golden-file regression tests.** `tests/test_acled_pressure_regimes_golden.py` asserts the ACLED "Path A" regime classifier's output against recorded fixtures for two real historical windows: the Finance Bill 2024 protests (2024-05-11 to 2024-07-13) and the Jan–Feb 2008 post-election violence. This is a drift check against previously reviewed, materialized BigQuery output (not a validation of the classifier), gated behind an opt-in `RUN_BIGQUERY_TESTS=1` environment variable — without it, both tests skip cleanly (2 skipped, offline, well under 1 second); re-run live for this section (2026-08-31) with the flag set and real BigQuery access, both windows pass (2 passed, ~11 seconds). The repository's full test suite (`pytest -q`, re-run 2026-11-16 without BigQuery access) reports 39 passed, 43 skipped. The skips are the BigQuery-gated tests, not failures — but they are most of the behavioural tests. The tests that run the classification, regime and aggregation logic against data need BigQuery, and they are skipped in CI, where `tests.yml` has no GCP credentials (TD-39). The 39 that pass offline are mostly static checks of the SQL text and its lookup tables, plus the Streamlit contract helper.
+**ACLED regime classifier — golden-file regression tests.** Until November 2026, `tests/test_acled_pressure_regimes_golden.py` asserted the ACLED "Path A" regime classifier's output against recorded fixtures for two real historical windows: the Finance Bill 2024 protests (2024-05-11 to 2024-07-13) and the Jan–Feb 2008 post-election violence. This is a drift check against previously reviewed, materialized BigQuery output (not a validation of the classifier), gated behind an opt-in `RUN_BIGQUERY_TESTS=1` environment variable — without it, both tests skip cleanly (2 skipped, offline, well under 1 second); re-run live for this section (2026-08-31) with the flag set and real BigQuery access, both windows pass (2 passed, ~11 seconds). The repository's full test suite (`pytest -q`, re-run 2026-11-16 without BigQuery access) reports 39 passed, 43 skipped. The skips are the BigQuery-gated tests, not failures — but they are most of the behavioural tests. The tests that run the classification, regime and aggregation logic against data need BigQuery, and they are skipped in CI, where `tests.yml` has no GCP credentials (TD-39). The 39 that pass offline are mostly static checks of the SQL text and its lookup tables, plus the Streamlit contract helper. The golden test's ACLED-derived fixtures were removed in November 2026 and the test no longer runs.
 
 **A disclosed, self-found bug: 91.5% of the TLS observation table was misclassified for months.** `stg.ooni_tls_observations.handshake_success` was structurally `NULL` for 100% of 422,487 rows across every ingested app (Signal, WhatsApp, Telegram, Psiphon) — the extraction read a JSONPath (`$.status.success`) that belongs to a different OONI data shape than TLS handshake objects actually have. The consequence: 386,617 of 422,487 rows (91.5%) that should have read `OK` (a genuinely successful handshake) instead fell through to `UNKNOWN`. Found and fixed on this project's own initiative — not flagged by an outside party — and disclosed here rather than left to be found later in the commit history. Full before/after numbers per app, and the downstream cascade this fix was traced through, are in `technical-debt-inventory.md`'s TD-72 entry.
 
@@ -627,7 +612,7 @@ Run commands and asset names tell you validation *exists*; they don't tell you w
 
 Full stratum-by-stratum methodology is in `decision-log.md`'s 2026-08-01 (fifth session) entry.
 
-**ACLED ingestion-layer fidelity audit (2026-08-02).** A separate check of whether the ACLED ingestion pipeline (`raw.acled_conflict_events` → `load.acled_conflict_events_to_gcs` → `stg.acled_conflict_events`) transcribes ACLED's own export data faithfully, one layer upstream of the regime-classifier tests above. Checked field-by-field for the Finance Bill 2024 window and two quiet control periods (the Aug 2010 constitutional referendum and the Sept 2017 Supreme Court election annulment): row counts, fatality sums, event/sub-event-type coding, date/week-anchor alignment, and county (`admin1`) coverage all matched exactly, including a full row-level equality diff beyond the requested aggregate checks ([withdrawn] mismatches, either direction, in every window), and the same result held at the full [withdrawn],956-row, 58-country dataset level. **One honestly-disclosed gap, not smoothed over:** the original ACLED CSV that `raw.acled_conflict_events` reads wasn't available in that session's environment, so the earliest ingestion leg (CSV → Parquet) was verified by code inspection — a pure [withdrawn]:[withdrawn] column rename with no computation — rather than an executed byte-level diff. Full results are in `decision-log.md`'s 2026-08-02 entry.
+(Historical. CLIO no longer uses ACLED data.) **ACLED ingestion-layer fidelity audit (2026-08-02).** A separate check of whether the ACLED ingestion pipeline (`raw.acled_conflict_events` → `load.acled_conflict_events_to_gcs` → `stg.acled_conflict_events`) transcribes ACLED's own export data faithfully, one layer upstream of the regime-classifier tests above. Checked field-by-field for the Finance Bill 2024 window and two quiet control periods (the Aug 2010 constitutional referendum and the Sept 2017 Supreme Court election annulment): row counts, fatality sums, event/sub-event-type coding, date/week-anchor alignment, and county (`admin1`) coverage all matched exactly, including a full row-level equality diff beyond the requested aggregate checks ([withdrawn] mismatches, either direction, in every window), and the same result held at the full [withdrawn],956-row, 58-country dataset level. **One honestly-disclosed gap, not smoothed over:** the original ACLED CSV that `raw.acled_conflict_events` reads wasn't available in that session's environment, so the earliest ingestion leg (CSV → Parquet) was verified by code inspection — a pure [withdrawn]:[withdrawn] column rename with no computation — rather than an executed byte-level diff. Full results are in `decision-log.md`'s 2026-08-02 entry.
 
 This project also has an on-demand guardrail that re-checks a sample of its OONI-based classifications against OONI's own published measurement data, to catch drift or regressions in how CLIO interprets raw network measurements. It is run by hand (`workflow_dispatch` on `ooni-agreement-check.yml`, or the script locally), typically after the OONI verdict chain is rematerialized; its weekly cron is permanently disabled. See `docs/02-architecture/adr/0013-ooni-agreement-check-external-reference-oracle-guardrail.md` for the full design, including how the check panel is chosen and why it's kept public.
 
@@ -676,7 +661,7 @@ CLIO's evidence sources carry their own, separate licensing terms, re-verified d
 
 - **OONI** — CC BY-NC-SA 4.0 (Attribution-NonCommercial-ShareAlike).
 Findings and datasets that adapt OONI data are released under CC BY-NC-SA 4.0, as OONI's licence requires; the maintainer has asked OONI for its interpretation of how this applies to derived findings.
-- **ACLED** — ACLED: use withdrawn in November 2026 pending ACLED's review; ACLED-derived content has been removed from the dashboard and repository. (ACLED's terms are a contractual, non-Creative-Commons license: free for non-commercial use with registration; commercial use requires a separate paid license from ACLED.)
+- **ACLED** — ACLED: use withdrawn in November 2026; CLIO no longer uses ACLED data; ACLED-derived content has been removed from the dashboard and repository. (ACLED's terms are a contractual, non-Creative-Commons license: free for non-commercial use with registration; commercial use requires a separate paid license from ACLED.)
 - **Google Transparency Report** — no source-specific reuse license could be located despite direct search; status is **Cannot Determine**, not assumed compliant.
 - **Lumen Database** — the platform's current Lumen-derived figures are synthetic placeholders, not real Lumen data, and are excluded from all live output (see "Data Model and Methodology" above).
 

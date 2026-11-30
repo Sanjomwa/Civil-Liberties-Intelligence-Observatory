@@ -574,3 +574,9 @@ Following correspondence with ACLED about its licence terms (27 November 2026), 
 A standing rule in `CLAUDE.md` bars AI sessions from processing ACLED data or ACLED-derived values. Commits: `c878c2f`, `4473e34`, `86509e1`.
 
 A follow-up restored non-ACLED numbers that had been over-redacted on mixed lines, using rule-based restoration with no values exposed. Any number that could not be proven non-ACLED stays `[withdrawn]`.
+
+### 2026-11-30 — ACLED notices reworded: CLIO no longer uses ACLED data (clean break)
+
+Public notices that described the ACLED withdrawal as pending a review were reworded to say CLIO no longer uses ACLED data. README descriptions of ACLED-based pages, tests and sources moved to the past tense: removed withdrawn pages from the page list (kept as one-line past-tense notes), dropped ACLED from the architecture diagram and the hosted-dashboard coverage line, marked the ACLED golden test and fidelity audit as historical. Wording only; no code logic, SQL, tests, fixtures or data changed.
+
+Files changed: `README.md`, `llm_report_writer/README.md`, `tests/fixtures/LICENSE-NOTE.md`, `streamlit/content_flags.py` (notice string and header comment), `docs/02-architecture/decision-log.md`.
