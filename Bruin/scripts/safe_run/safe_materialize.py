@@ -45,6 +45,24 @@ EXIT CODES
        or a usage/resolution error)
     4  `bruin run` failed; the staleness check was still run and its
        findings printed, but the run itself did not complete
+    5  cascade and staleness check passed, but the post-run expiry guard
+       could not confirm that every seed / BigQuery Python table in the
+       cascade has no expiration (see "POST-RUN EXPIRY GUARD")
+
+POST-RUN EXPIRY GUARD
+---------------------
+Bruin v0.11.664 loads `bq.seed` and BigQuery-destination `python` assets
+through a `_bruin_staging` table that carries a 24-hour expiration, and
+the COPY into the final table keeps it: each such table is deleted by
+BigQuery (`InternalTableExpired`) 24 hours after every load. `bq.sql`
+tables are not affected. Confirmed 2026-11-30 (pilot on
+features.detector_validation_v1: expirationTime = staging-table time +
+24h). After every `bruin run`, this script therefore looks up every
+`bq.seed` asset in the cascade, and every `python` asset whose connection
+is a BigQuery connection in `.bruin.yml`, and clears any expiration it
+finds. `python` assets on other connections (e.g. duckdb) are skipped. A
+failure here is loud and sets exit 5, because a silently expiring table is
+exactly the failure this guards against.
 
 USAGE
 -----
@@ -66,6 +84,7 @@ USAGE
 
 import argparse
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -74,6 +93,7 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 PIPELINE_DIR = SCRIPT_DIR.parents[1]  # Bruin/
+BRUIN_CONFIG = PIPELINE_DIR.parent / ".bruin.yml"  # repo root
 STALENESS_DIR = SCRIPT_DIR.parent / "staleness_check"
 STALENESS_SCRIPT = STALENESS_DIR / "check_materialization_staleness.py"
 
@@ -92,6 +112,7 @@ EXIT_NEW_STALENESS = 1
 EXIT_OPERATIONAL = 2
 EXIT_REFUSED = 3
 EXIT_BRUIN_FAILED = 4
+EXIT_EXPIRY_GUARD_FAILED = 5
 
 # Assets that must not be reached by an ordinary --downstream cascade,
 # with the remediation for each. Keyed by declared asset name. Empty since
@@ -125,6 +146,9 @@ MEASURED_REBUILD_GIB = {
     "stg.ooni_tcp_observations": 30.0,
     "stg.ooni_tls_observations": 30.0,
     "stg.ooni_http_observations": 30.0,
+    # Added after the cost audit (ADR-0017). Billed 20.26 GiB in the
+    # 2026-11-23 cascade (INFORMATION_SCHEMA.JOBS, read 2026-11-30).
+    "int.ooni_zero_accuracy_measurements": 20.0,
 }
 USD_PER_TIB = 6.25
 
@@ -222,8 +246,9 @@ def describe_scope(names: set[str]) -> str:
     if priced:
         lines.append(
             f"    estimated billed scan: ~{gib:.0f} GiB (~${usd:.2f} at "
-            f"${USD_PER_TIB}/TiB on-demand), from the 2026-07-06 cost audit's "
-            f"measured per-rebuild figures; {len(names) - len(priced)} other "
+            f"${USD_PER_TIB}/TiB on-demand), from measured per-rebuild figures "
+            f"(2026-07-06 cost audit, plus later measurements); "
+            f"{len(names) - len(priced)} other "
             f"asset(s) were measured sub-GiB and are not priced here"
         )
     else:
@@ -298,6 +323,111 @@ def run_staleness_check() -> int:
     return proc.returncode
 
 
+def bigquery_connection_names(config_path: Path = BRUIN_CONFIG) -> set[str]:
+    """Names (never values) of every google_cloud_platform connection in
+    `.bruin.yml`. PyYAML is imported here, not at module level, so the unit
+    tests and the CI test job do not need it."""
+    import yaml
+
+    with open(config_path, encoding="utf-8") as fh:
+        config = yaml.safe_load(fh) or {}
+    names: set[str] = set()
+    for env in (config.get("environments") or {}).values():
+        for conn in ((env or {}).get("connections") or {}).get("google_cloud_platform") or []:
+            if conn.get("name"):
+                names.add(conn["name"])
+    return names
+
+
+def expiry_guard_targets(assets: list[dict], scope: set[str],
+                         bq_connections: set[str]) -> tuple[list[str], list[str]]:
+    """Split the cascade's seed/Python assets into (BigQuery tables to guard,
+    Python assets skipped because their connection is not BigQuery)."""
+    targets, skipped = [], []
+    for asset in assets:
+        name = asset["name"]
+        if name not in scope:
+            continue
+        if asset["type"] == "bq.seed":
+            targets.append(name)
+        elif asset["type"] == "python":
+            if (asset.get("connection") or "") in bq_connections:
+                targets.append(name)
+            else:
+                skipped.append(name)
+    return sorted(targets), sorted(skipped)
+
+
+def clear_table_expiries(client, targets: list[str], dry_run: bool) -> bool:
+    """Clear `expires` on each target table. Returns False if any lookup or
+    update failed (the caller turns that into a loud non-zero exit)."""
+    ok = True
+    for name in targets:
+        table_id = f"{client.project}.{name}"
+        try:
+            table = client.get_table(table_id)
+        except Exception as exc:  # NotFound included: after a run it should exist
+            if dry_run:
+                log.info("expiry guard (dry-run): %s not readable now (%s); "
+                         "it will be checked after the real run", name,
+                         type(exc).__name__)
+                continue
+            log.warning("WARNING: expiry guard could not read %s: %s", table_id, exc)
+            ok = False
+            continue
+        if table.expires is None:
+            log.info("expiry guard: %s has no expiration -- left alone", name)
+            continue
+        if dry_run:
+            log.info("expiry guard (dry-run): would clear expiration %s on %s",
+                     table.expires.isoformat(), name)
+            continue
+        old = table.expires
+        table.expires = None
+        try:
+            client.update_table(table, ["expires"])
+        except Exception as exc:
+            log.warning("WARNING: expiry guard could not clear expiration %s on "
+                        "%s: %s", old.isoformat(), table_id, exc)
+            ok = False
+            continue
+        log.info("expiry guard: CLEARED expiration %s on %s", old.isoformat(), name)
+    return ok
+
+
+def run_expiry_guard(assets: list[dict], scope: set[str], dry_run: bool,
+                     client=None, bq_connections: set[str] | None = None) -> bool:
+    """Post-run guard (see module docstring). Never raises: any failure is
+    logged as a loud WARNING and reported as False."""
+    try:
+        if bq_connections is None:
+            bq_connections = bigquery_connection_names()
+        targets, skipped = expiry_guard_targets(assets, scope, bq_connections)
+        for name in skipped:
+            log.info("expiry guard: skipping %s (python asset on a non-BigQuery "
+                     "connection)", name)
+        if not targets:
+            return True
+        if client is None:
+            from google.cloud import bigquery
+
+            client = bigquery.Client(project=os.environ.get("GOOGLE_CLOUD_PROJECT")
+                                     or os.environ.get("GCP_PROJECT_ID"))
+        ok = clear_table_expiries(client, targets, dry_run)
+    except Exception as exc:
+        log.warning("WARNING: expiry guard failed: %s", exc)
+        ok = False
+    if not ok:
+        log.warning(
+            "WARNING: the expiry guard could not confirm that every seed / "
+            "BigQuery Python table in this cascade has no expiration. Such a "
+            "table is deleted by BigQuery 24h after its load. Check with `bq "
+            "show` and clear by hand with `bq update --expiration 0 "
+            "<project>:<dataset.table>`."
+        )
+    return ok
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Cascade-safe materialization wrapper (ADR-0012): always "
@@ -360,8 +490,9 @@ def main() -> int:
     check_ooni_verdict_reminder(scope)
 
     if args.dry_run:
+        guard_ok = run_expiry_guard(assets, scope, dry_run=True)
         log.info("--dry-run: nothing was executed.")
-        return EXIT_OK
+        return EXIT_OK if guard_ok else EXIT_EXPIRY_GUARD_FAILED
 
     failed = []
     for root in roots:
@@ -379,12 +510,20 @@ def main() -> int:
             )
             break
 
+    # Runs even after a failed bruin run: a seed loaded before the failure
+    # point still carries the 24h expiry.
+    guard_ok = run_expiry_guard(assets, scope, dry_run=False)
+
     staleness_rc = run_staleness_check()
 
     if failed:
         log.error("RESULT: cascade INCOMPLETE (bruin failed on %s); "
                   "staleness check exited %d.", failed[0][0], staleness_rc)
         return EXIT_BRUIN_FAILED
+    if staleness_rc == EXIT_OK and not guard_ok:
+        log.error("RESULT: cascade complete and staleness check PASS, but the "
+                  "expiry guard FAILED (see WARNING above).")
+        return EXIT_EXPIRY_GUARD_FAILED
     if staleness_rc == EXIT_OK:
         log.info(
             "RESULT: cascade complete, staleness check PASS. This proves every "

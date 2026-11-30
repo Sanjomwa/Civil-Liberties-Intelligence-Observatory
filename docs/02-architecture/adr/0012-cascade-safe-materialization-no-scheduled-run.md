@@ -56,3 +56,15 @@ Explicitly out of scope for this ADR: background/async execution of the wrapper,
 Built and tested in this repository directly. Step 0 verification confirmed all assumed Bruin CLI flags real on the live install (`--downstream`, `--continue`, `--exclude-tag`, `--var`, `--only`, `--full-refresh`; no `--dry-run` on `bruin run` itself), confirmed `parse-pipeline`'s JSON shape, confirmed no interactive-prompt blocking, and empirically reproduced the ACLED precondition's exact `ERROR()` text by running `intelligence.acled_pressure_regimes_precondition_check` directly with default `target_week=""`.
 
 End-to-end test against `marts.fact_takedown_pressure_daily` (zero downstream consumers, chosen to minimize blast radius) passed in all four modes: `--dry-run` on the small leaf (scope=1); `--dry-run` on an ACLED-branch asset (correctly refused, exit code 3, remediation printed); a real full cascade with the inline staleness check (exit 0, PASS); post-cascade `pytest`/`bruin validate` both held at baseline.
+
+## Amendment, 2026-11-30: post-run expiry guard (TD-165)
+
+Bruin v0.11.664 loads `bq.seed` and BigQuery-destination `python` assets through a `_bruin_staging` table that has a 24-hour expiration, and the final table inherits it. BigQuery then deletes the table 24 hours after each load. The 2026-11-30 pilot confirmed this: the final table's `expirationTime` was exactly the staging-table time plus 24 hours. `bq.sql` tables are not affected.
+
+The wrapper now runs a third step after `bruin run`, and before the staleness check. It runs even when `bruin run` failed, because a seed loaded before the failure point still carries the expiry. The step looks up each `bq.seed` asset in the cascade plan, and each `python` asset whose `connection` is a `google_cloud_platform` connection in `.bruin.yml` (names only). Each is looked up with the `google-cloud-bigquery` client, and any `expires` it finds is set to `None` and logged with its old value. `python` assets on other connections (`duckdb-parquet`) are skipped. Under `--dry-run` the step reports what it would clear and changes nothing. If a lookup or update fails, the wrapper prints a WARNING with the manual `bq update --expiration 0` command and exits **5**. Exits 1, 2 and 4 still take precedence, so 5 means the cascade and staleness check passed but the guard did not.
+
+The daily staleness check does not monitor seed or Python tables, so a seed loaded with a bare `bruin run` still expires. This is one more reason the wrapper is the only sanctioned way to materialize.
+
+Upgrading Bruin past v0.11.664 may remove the staging expiry at source. That has not been tested, and the guard should stay until a seed load on a newer version is shown to leave no expiration.
+
+The cost table also gains `int.ooni_zero_accuracy_measurements` at about 20 GiB per rebuild (20.26 GiB billed on 2026-11-23). It had been counted as sub-GiB.
