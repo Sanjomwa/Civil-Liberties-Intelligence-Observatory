@@ -10,7 +10,7 @@
 
 ## Context
 
-`rolling_pressure_corr` relates OONI anomaly rates to the daily composite pressure score with a rolling Pearson correlation. Over its full two-year history it has never produced a STRONG or MODERATE reading. The recorded findings explain why: a confidence weight is applied twice (TD-138), the 31-day window has an effective sample of about five because the pressure series is a weekly broadcast (TD-139), and a per-network table is collapsed to one row per day by picking one network's view (TD-140). The composite itself is about 75–80% ACLED-driven, so the method compares network data against a relabelled conflict count. More fundamentally, information controls are rare, discrete events, and some have triggers unrelated to conflict (Kenya's exam-period Telegram blocks, for example). A continuous coupling score treats those as noise.
+`rolling_pressure_corr` relates OONI anomaly rates to the daily composite pressure score with a rolling Pearson correlation. Over its full two-year history it has never produced a STRONG or MODERATE reading. The recorded findings explain why: a confidence weight is applied twice (TD-138), the 31-day window has an effective sample of about five because the pressure series is a weekly broadcast (TD-139), and a per-network table is collapsed to one row per day by picking one network's view (TD-140). The composite itself is about [withdrawn] ACLED-driven, so the method compares network data against a relabelled conflict count. More fundamentally, information controls are rare, discrete events, and some have triggers unrelated to conflict (Kenya's exam-period Telegram blocks, for example). A continuous coupling score treats those as noise.
 
 ## Decision
 
@@ -39,7 +39,7 @@ This step is additive. `rolling_pressure_corr`, its labels and the tables that r
 ## Step 3 notes (2026-11-14)
 
 - A first Kenya run of the event study was made on 2026-11-14. The maintainer ran it himself; no AI system was given ACLED data. The analysis code was written with AI assistance and tested on synthetic data only, and only summary output was returned to an AI session. This is the project's interim practice under ACLED's terms of use; ACLED has not reviewed it.
-- Data: ACLED aggregated weekly data (Armed Conflict Location & Event Data, acleddata.com), the release covering weeks up to 2026-03-14, Kenya, aggregated by CLIO into weekly national series; and the frozen episode list v1.0.
+- Data: ACLED aggregated weekly data (Armed Conflict Location & Event Data, acleddata.com), the release covering weeks up to [withdrawn], Kenya, aggregated by CLIO into weekly national series; and the frozen episode list v1.0.
 - The analysis code and the episode list were fixed and hashed before the run. One setting was not: the analysis period (2016 onwards, the years the episode search covered) was chosen after a trial run on the full history had been seen. The estimates were the same in both.
 - Outcome windows are weekly because the aggregated data is weekly; episodes are dated to the day. "Daily grain" in the Decision section was wrong and is corrected.
 - With two exam-period episodes, the Kenya run is descriptive by design. It gives no verdict, and none is reported. Two episodes are too few to say anything about effects in either direction.

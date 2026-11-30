@@ -1,6 +1,20 @@
 # LLM report-writer prototype (ADR-0010)
 
-Status: **offline design complete and fully tested (73/73), live LLM call not yet run.** This supersedes OTF-04's original raw-article-extraction framing (`llm_extraction/`, ADR-0009) as CLIO's flagship AI-layer story. **As of 2026-08-02, `llm_extraction/`'s live-repo code has been deleted** to clear the way for this design's live build — the decision record and reasoning (what was built, why it worked as a mechanism, why its coverage-gap premise didn't hold up) remain in ADR-0009 (including its Amendment section) and `decision-log.md`; only the code is gone. See ADR-0010 for the full pivot reasoning.
+> **Status, November 2026: the ACLED input paths are archived; the writer awaits a rebuild on non-ACLED sources (TD-164).**
+>
+> CLIO stopped using ACLED data in November 2026. Every module that fed the writer from ACLED-derived tables or fixtures was moved to [`Archive/acled-pipeline/llm_report_writer/`](../Archive/acled-pipeline/llm_report_writer/), where it is inert:
+>
+> - `bigquery_lookup.py` (the live BigQuery lookups)
+> - `run_live_windows.py`
+> - `deterministic_analysis.py` (the claim pre-analysis step described below)
+> - `run_report.py`
+> - `run_baseline_comparison.py`
+>
+> The writer's generic modules remain here: `report_writer_openai.py`, `verify_report.py`, `claim_check.py`, `completeness_check.py`, `causal_language_check.py`, `coherence_check.py`, `style_lint.py` and `template_writer.py`, with their tests under `tests/`. They hold no ACLED data. They have no data source until the writer is rebuilt on non-ACLED sources (OONI, Google Transparency), tracked as TD-164 in `docs/02-architecture/technical-debt-inventory.md`. Until then, nothing in this folder generates a report.
+>
+> The rest of this README describes the design as it stood before November 2026 and is kept as a historical record. Its references to regime classifications, composite pressure scores, the Finance Bill 2024 fixture and the archived scripts describe that earlier state, not current code.
+
+Historical status (before November 2026): **offline design complete and fully tested (73/73), live LLM call not yet run.** This supersedes OTF-04's original raw-article-extraction framing (`llm_extraction/`, ADR-0009) as CLIO's flagship AI-layer story. **As of 2026-08-02, `llm_extraction/`'s live-repo code has been deleted** to clear the way for this design's live build — the decision record and reasoning (what was built, why it worked as a mechanism, why its coverage-gap premise didn't hold up) remain in ADR-0009 (including its Amendment section) and `decision-log.md`; only the code is gone. See ADR-0010 for the full pivot reasoning.
 
 **2026-08-02 update, after a Fable advisory pass:** three changes landed the same day the pass came back. (1) A new completeness rule closes an implied-causation-by-adjacency gap Fable named — two individually true claims narrated next to each other can imply causation with zero causal connective words for `causal_language_check.py` to catch. (2) Required disclosures (synthetic-data, low-confidence, not-predictive, and the new sequence-not-causation rule) are now code-inserted, verbatim, canonical text — never model-phrased — closing a disclosure-prominence gap where a real caveat could previously be buried or diluted in the same sentence as the claim it qualified. (3) `template_writer.py` and `run_baseline_comparison.py` were added so the open question Fable raised — does an LLM actually beat a trivial rule-based narrator for this constrained a task — can be tested empirically instead of assumed. See `decision-log.md`'s 2026-08-02 entry for the full advisory and Sam's response.
 
@@ -54,30 +68,28 @@ What the template baseline does NOT answer: whether the LLM's prose reads better
 | `tests/test_style_lint.py` | 7 | The non-blocking style lint correctly flags filler/hype/hedge/cliche phrasing and passes plain sentences clean |
 | `tests/test_template_writer.py` | 6 | The template baseline renders every claim type, always passes full verification, and produces output shaped identically to the LLM path for a fair side-by-side comparison |
 
-**Withdrawn November 2026:** the fixture module (`fixtures/finance_bill_2024_fixture.py`) was removed in November 2026 (CLIO no longer uses ACLED data), together with the five test files that depended on it (`test_claim_check.py`, `test_deterministic_analysis.py`, `test_completeness_check.py`, `test_template_writer.py`, `test_verify_report.py`). The report-writer path that uses it (`run_report.py`, `run_baseline_comparison.py`, `deterministic_analysis.py`) is disabled: the scripts exit with a "fixture withdrawn" message. The table above and the paragraph below are kept as a historical record.
+**Withdrawn November 2026:** the fixture module (`fixtures/finance_bill_2024_fixture.py`) was removed in November 2026 (CLIO no longer uses ACLED data), together with the five test files that depended on it (`test_claim_check.py`, `test_deterministic_analysis.py`, `test_completeness_check.py`, `test_template_writer.py`, `test_verify_report.py`). The report-writer path that used it (`run_report.py`, `run_baseline_comparison.py`, `deterministic_analysis.py`), together with `bigquery_lookup.py` and `run_live_windows.py`, has since been archived to `Archive/acled-pipeline/llm_report_writer/` (see the status note at the top). The table above and the paragraph below are kept as a historical record.
 
 Fixture data (`fixtures/finance_bill_2024_fixture.py`) was a small mock of CLIO's real mart schema for the Finance Bill 2024 window, reconstructed from this project's own documented, already-verified history (ADR-0002's backfill findings) — not live-queried, but shaped exactly like the real tables so the live build only has to swap the lookup implementation, not the checking logic.
 
 ## How to run it
 
+Only the offline tests of the generic modules run today:
+
 ```bash
 pip install -r requirements.txt
-
-# Offline verification first (no key needed, proves the mechanism):
-for f in tests/test_*.py; do python3 "$f"; done
-
-# Then the live report generation (requires your own key):
-export OPENAI_API_KEY=sk-...
-python3 run_report.py
+pytest -q llm_report_writer/tests   # from the repository root
 ```
 
-`run_report.py` runs the full pipeline against the Finance Bill 2024 window fixture, prints the generated report and its verification result, and writes `output_report.json`.
+There is no report-generation entry point until the TD-164 rebuild. Before November 2026, `run_report.py` (now archived) ran the full pipeline against the Finance Bill 2024 window fixture, printed the generated report and its verification result, and wrote `output_report.json`.
 
 ## Governance
 
 Same rules ADR-0009 established, carried forward: every generated report is disclosed as `llm_derived: true`; every claim is independently re-verifiable against the exact data it cites; `prompt_version_hash` distinguishes output from different prompt versions; reports remain human-reviewed before publication (per ADR-0010's Consequences). This prototype only reads from CLIO's own already-computed data — it makes no external calls except to the LLM API itself, and writes no output back into any CLIO mart.
 
 ## What this is not yet
+
+*Historical (before November 2026). The scripts this section names are archived; current next step: the TD-164 non-ACLED rebuild.*
 
 Not wired into the live Bruin repo (that's the next step, mirroring ADR-0009's build path: offline design and test here, advisory review, then a Claude Code relay prompt for the live build). Not run live even once — `run_report.py` and `run_baseline_comparison.py` are ready but need Sam's own `OPENAI_API_KEY`, same constraint as the extraction layer. Scoped to one report type and one window family, deliberately, per ADR-0010's smallest-honest-v1 recommendation — no multi-country, no interactive UI, no auto-publishing.
 

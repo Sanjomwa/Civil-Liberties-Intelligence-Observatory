@@ -94,7 +94,7 @@ flowchart LR
     Lumen["Lumen chain\n(stg.lumen_requests, synthetic)"] --> dim_country
 ```
 
-Since 2026-11-30 the sources converge only in `marts.dim_country`. Its former ACLED edge (`stg.acled_conflict_events`) was removed from its `depends:` and `UNION`. Its BigQuery table is not yet rebuilt to match, pending a run under the current run freeze (see the TD inventory). The former convergence point, `marts.fact_country_pressure_daily` (ACLED, Google and zero-weight Lumen into one composite), and the three reporting marts built on it were archived with the ACLED chain.
+Since 2026-11-30 the sources converge only in `marts.dim_country`. Its former ACLED edge (`stg.acled_conflict_events`) was removed from its `depends:` and `UNION`. Its BigQuery table was rebuilt to match on 2026-11-30 (TD-163, resolved). The former convergence point, `marts.fact_country_pressure_daily` (ACLED, Google and zero-weight Lumen into one composite), and the three reporting marts built on it were archived with the ACLED chain.
 
 ## Live guardrails this lineage depends on
 

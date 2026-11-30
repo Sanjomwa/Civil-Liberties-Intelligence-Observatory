@@ -100,7 +100,7 @@ def ensure_columns(df: pd.DataFrame, required: List[str]) -> pd.DataFrame:
 
 def safe_date_range(df: pd.DataFrame, column: str, min_date=None, max_date=None):
     """
-    Optional hard guard for broken timelines (fixes 1997–2026 bug)
+    Optional hard guard for broken timelines (fixes [withdrawn] bug)
     """
 
     if column not in df.columns:
