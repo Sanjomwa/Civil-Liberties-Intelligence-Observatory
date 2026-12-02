@@ -18,6 +18,22 @@ depends:
 materialization:
   type: table
   strategy: create+replace
+
+columns:
+  - name: dominant_protocol
+    type: string
+    description: |
+      The protocol with the highest average signal_rate on this ASN, ties
+      broken by protocol name (alphabetical). NULL when no protocol on the
+      ASN ever showed a signal (maximum average signal_rate 0 or NULL);
+      the dashboard shows "None (no signal observed)" (TD-166).
+  - name: latest_protocol
+    type: string
+    description: |
+      The protocol of the row chosen from intelligence.protocol_relationships
+      on the ASN's latest measurement_date: highest signal_rate that day,
+      then protocol name, then test_family (alphabetical). The other
+      latest_* and strongest_driver_* columns come from the same row (TD-166).
 @bruin */
 
 
@@ -58,8 +74,14 @@ dominant_protocol AS (
     SELECT
         ranked.asn,
 
-        ranked.protocol
-            AS dominant_protocol,
+        -- TD-166 (2026-12-02): no dominant protocol when no protocol on
+        -- this ASN ever showed a signal (max average rate 0 or NULL);
+        -- otherwise ties go to the alphabetically first protocol.
+        IF(
+            COALESCE(ranked.max_avg_protocol_signal_rate, 0) = 0,
+            NULL,
+            ranked.protocol
+        ) AS dominant_protocol,
 
         SAFE_DIVIDE(
             ranked.protocol_blocked_events,
@@ -77,8 +99,13 @@ dominant_protocol AS (
 
             ROW_NUMBER() OVER (
                 PARTITION BY asn
-                ORDER BY avg_protocol_signal_rate DESC
-            ) AS protocol_rank
+                ORDER BY avg_protocol_signal_rate DESC NULLS LAST,
+                    protocol ASC
+            ) AS protocol_rank,
+
+            MAX(avg_protocol_signal_rate) OVER (
+                PARTITION BY asn
+            ) AS max_avg_protocol_signal_rate
 
         FROM protocol_averages
 
@@ -185,7 +212,15 @@ intelligence_metrics AS (
                 strongest_driver_protocol,
                 strongest_driver_lag_days
             )
-            ORDER BY measurement_date DESC
+            -- TD-166 (2026-12-02): an ASN usually has several rows on its
+            -- latest date (one per protocol x test_family), so order fully:
+            -- highest signal_rate that day, then protocol, then test_family
+            -- (the last key makes the order total at this table's grain).
+            ORDER BY
+                measurement_date DESC,
+                signal_rate DESC NULLS LAST,
+                protocol ASC,
+                test_family ASC
             LIMIT 1
         )[OFFSET(0)] AS latest_intelligence,
 

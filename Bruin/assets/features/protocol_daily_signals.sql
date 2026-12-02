@@ -47,6 +47,14 @@ columns:
     type: string
     checks:
       - name: not_null
+  - name: network_name
+    type: string
+    description: |
+      The probe-reported network name for this row's ASN on this day, the
+      same for all of the ASN's rows that day. When probes reported
+      different names, the most frequently reported non-NULL name that day
+      is used, ties broken by the lexicographically smallest name (TD-166).
+      NULL only when no probe on the ASN reported a name that day.
 @bruin */
 
 WITH source_events AS (
@@ -125,7 +133,6 @@ daily_observation_features AS (
     protocol,
     test_family,
     asn,
-    ANY_VALUE(network_name) AS network_name,
     COUNT(*) AS observation_count,
     COUNT(DISTINCT observation_id) AS distinct_observation_count,
     COUNTIF(result_state = 'OK') AS ok_events,
@@ -164,6 +171,42 @@ daily_observation_features AS (
     asn
 ),
 
+-- TD-166 (2026-12-02): network_name chosen deterministically.
+-- Probes on one ASN can report different names on the same day (e.g.
+-- "Wananchi Group (K) LTD" vs "Wananchi Group (Kenya) Limited"); the
+-- earlier ANY_VALUE(network_name) picked one arbitrarily, so identical
+-- rebuilds could disagree. Rule: one name per ASN per day (shared by all of
+-- that ASN-day's protocol x test_family rows; the output grain is unchanged):
+-- the most frequently reported non-NULL name that day; ties go to the
+-- lexicographically smallest name; NULL only when every report is NULL
+-- (same NULL behaviour as ANY_VALUE).
+daily_network_name AS (
+  SELECT
+    measurement_date,
+    country,
+    asn,
+    network_name
+  FROM (
+    SELECT
+      measurement_date,
+      country,
+      asn,
+      network_name,
+      COUNT(*) AS name_reports
+    FROM source_events_with_confidence
+    WHERE network_name IS NOT NULL
+    GROUP BY
+      measurement_date,
+      country,
+      asn,
+      network_name
+  )
+  QUALIFY ROW_NUMBER() OVER (
+    PARTITION BY measurement_date, country, asn
+    ORDER BY name_reports DESC, network_name ASC
+  ) = 1
+),
+
 daily_measurement_features AS (
   SELECT
     measurement_date,
@@ -190,7 +233,7 @@ daily_features AS (
     o.protocol,
     o.test_family,
     o.asn,
-    o.network_name,
+    n.network_name,
     m.measurement_count,
     o.observation_count,
     o.distinct_observation_count,
@@ -220,6 +263,8 @@ daily_features AS (
   FROM daily_observation_features AS o
   INNER JOIN daily_measurement_features AS m
     USING (measurement_date, country, protocol, test_family, asn)
+  LEFT JOIN daily_network_name AS n
+    USING (measurement_date, country, asn)
 ),
 
 with_baselines AS (

@@ -7,6 +7,7 @@ from core.filters import render_sidebar
 from core.theme import apply_layout, inject_css
 from services.marts import get_asn_behavior
 from components.trust import render_trust_strip, attribution_footer
+from components.labels import protocol_label
 
 
 # ============================================================
@@ -125,7 +126,7 @@ c2.metric(
 
 c3.metric(
     "Dominant Protocol",
-    row["dominant_protocol"]
+    protocol_label(row["dominant_protocol"])
 )
 
 c4.metric(
@@ -213,6 +214,7 @@ table_df = df[
     ]
 ].copy()
 table_df["behavioral_class"] = table_df["behavioral_class"].map(score_band_label)
+table_df["dominant_protocol"] = table_df["dominant_protocol"].map(protocol_label)
 
 st.dataframe(
     table_df,
