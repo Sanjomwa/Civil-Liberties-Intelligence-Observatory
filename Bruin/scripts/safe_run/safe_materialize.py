@@ -149,6 +149,9 @@ MEASURED_REBUILD_GIB = {
     # Added after the cost audit (ADR-0017). Billed 20.26 GiB in the
     # 2026-11-23 cascade (INFORMATION_SCHEMA.JOBS, read 2026-11-30).
     "int.ooni_zero_accuracy_measurements": 20.0,
+    # Measured 1.718-1.719 GiB per rebuild: INFORMATION_SCHEMA.JOBS_BY_PROJECT
+    # job history of 2026-11-30, and a bq dry run on 2026-12-02 (TD-167).
+    "features.protocol_daily_signals": 1.7,
 }
 USD_PER_TIB = 6.25
 

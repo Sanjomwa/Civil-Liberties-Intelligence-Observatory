@@ -25,6 +25,7 @@ An index of Architecture Decision Records. Individual ADRs live in `docs/02-arch
 | — | ACLED final cleanup: remaining ACLED-derived figures masked in public docs, `llm_report_writer/README.md` pointed at the archive, `marts.dim_country` rebuilt (TD-163) (no ADR; see the 2026-11-30 narrative entry) | Done (working tree; committed by the maintainer) | 2026-11-30 |
 | — | Missing OONI seed tables reloaded; post-run expiry guard added to `safe_materialize.py` (TD-165; amends ADR-0012, see the 2026-11-30 narrative entry) | Done (working tree; committed by the maintainer). Agreement check and panel refresh not run: the published-number comparison found differences, so the session stopped as instructed | 2026-11-30 |
 | — | Deterministic tie-breaks for `network_name`, `dominant_protocol` and `latest_protocol` in the OONI marts; NULL `dominant_protocol` when no protocol showed a signal (TD-166; no ADR, see the 2026-12-02 narrative entry) | Done (working tree; committed by the maintainer) | 2026-12-02 |
+| — | `latest_protocol` NULL on no signal and a real `primary_blocking_protocol_share` in the ASN mart; cost-table entry for `features.protocol_daily_signals`; 2 x 2 KPI grid on the ASN page (TD-167; no ADR, see the 2026-12-02 narrative entry) | Done (working tree; committed by the maintainer) | 2026-12-02 |
 
 New ADRs are appended here as they are written, in numeric order. A superseded ADR's status is updated here and in the ADR itself; the ADR file is never edited to remove its original content.
 
@@ -666,3 +667,15 @@ Floating-point summation order in `AVG`/`STDDEV` was left alone, as scoped. Stor
 **Changes for readers (before vs. after).** `dominant_protocol` is NULL for 57 ASNs and unchanged for the other 14. `latest_protocol` changed for 69 of 71 ASNs. On most latest dates every protocol's signal rate is 0, so the alphabetical key gives `dns` for 68 of them. Whether the zero-signal case should also be NULL here is a design question left open. `latest_intelligence_state` changed for 7 ASNs and `latest_confidence_level` for 10. No page displays `latest_protocol` or those two columns. `network_name` changed on 32 rows (10 ASN-days: AS15399 on 8 days in February 2025, AS15808 and AS36926 on one day each) in each of the three tables that carry it. No other categorical column changed in any cascade table.
 
 **Found, not changed.** In the same mart, `primary_blocking_protocol_share` is always 1.0 (14 ASNs) or NULL (57). Its window `SUM(...) OVER (PARTITION BY asn)` is evaluated after the `protocol_rank = 1` filter, so it divides a protocol's blocked events by themselves. This was already the case before this change, and no page reads the column. It is recorded here for a later decision.
+
+### 2026-12-02 — ASN mart column fixes, cost-table entry, KPI grid (TD-167)
+
+**Why.** Two items in the entry above were left open: whether `latest_protocol` should be NULL when no protocol showed a signal, and the `primary_blocking_protocol_share` window bug.
+
+**Decisions.**
+- **`latest_protocol`** is NULL when the chosen row's `signal_rate` is 0 or NULL, the same rule as `dominant_protocol`. Before, it was `dns` for 70 of 71 ASNs only because `dns` sorts first. The other `latest_*` and `strongest_driver_*` columns still come from the same row and are not nulled.
+- **`primary_blocking_protocol_share`** is the dominant protocol's blocked events divided by all of the ASN's blocked events across protocols, computed before the rank filter. It is NULL when `dominant_protocol` is NULL or the ASN has no blocked events. No page reads it.
+- **`safe_materialize.py`** now prices `features.protocol_daily_signals` at 1.7 GiB per rebuild, from the 2026-11-30 job history and a 2026-12-02 dry run. The existing `:.0f` format prints it as "~2 GiB". The table is still hand-maintained.
+- **ASN page KPI cards** are a 2 x 2 grid. Labels are unchanged.
+
+**Proof.** After a rebuild with `safe_materialize.py`, `latest_protocol` was NULL for 69 of 71 ASNs and equal to the highest-`signal_rate` protocol for the other 2. The share was NULL for the same 57 ASNs as `dominant_protocol`, within [0, 1], and below 1 for 4 of the 14 others (minimum 0.75). Categorical and rounded-numeric fingerprints of all other columns were identical before and after.

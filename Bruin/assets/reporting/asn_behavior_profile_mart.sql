@@ -32,8 +32,17 @@ columns:
     description: |
       The protocol of the row chosen from intelligence.protocol_relationships
       on the ASN's latest measurement_date: highest signal_rate that day,
-      then protocol name, then test_family (alphabetical). The other
-      latest_* and strongest_driver_* columns come from the same row (TD-166).
+      then protocol name, then test_family (alphabetical). NULL when that
+      row's signal_rate is 0 or NULL (no signal observed that day) (TD-167).
+      The other latest_* and strongest_driver_* columns come from the same
+      row and are not nulled (TD-166).
+  - name: primary_blocking_protocol_share
+    type: float
+    description: |
+      The dominant protocol's blocked events divided by all of this ASN's
+      blocked events across protocols, in [0, 1]. NULL when dominant_protocol
+      is NULL (no signal) or the ASN has no blocked events (TD-167; before
+      this it was always 1.0 or NULL).
 @bruin */
 
 
@@ -83,19 +92,26 @@ dominant_protocol AS (
             ranked.protocol
         ) AS dominant_protocol,
 
-        SAFE_DIVIDE(
-            ranked.protocol_blocked_events,
-            SUM(
-                ranked.protocol_blocked_events
-            ) OVER (
-                PARTITION BY ranked.asn
-            )
+        -- TD-167 (2026-12-02): the share is computed in the inner subquery
+        -- (blocking_share), before the protocol_rank = 1 filter, so it is
+        -- the dominant protocol's blocked events over ALL of this ASN's
+        -- blocked events. NULL when there is no dominant protocol, and
+        -- (SAFE_DIVIDE) when the ASN has no blocked events.
+        IF(
+            COALESCE(ranked.max_avg_protocol_signal_rate, 0) = 0,
+            NULL,
+            ranked.blocking_share
         ) AS primary_blocking_protocol_share
 
     FROM (
 
         SELECT
             *,
+
+            SAFE_DIVIDE(
+                protocol_blocked_events,
+                SUM(protocol_blocked_events) OVER (PARTITION BY asn)
+            ) AS blocking_share,
 
             ROW_NUMBER() OVER (
                 PARTITION BY asn
@@ -207,6 +223,7 @@ intelligence_metrics AS (
             STRUCT(
                 measurement_date,
                 protocol,
+                signal_rate,
                 intelligence_state,
                 final_confidence_level,
                 strongest_driver_protocol,
@@ -326,8 +343,14 @@ final_scores AS (
         i.latest_intelligence.measurement_date
             AS latest_intelligence_date,
 
-        i.latest_intelligence.protocol
-            AS latest_protocol,
+        -- TD-167 (2026-12-02): NULL when the chosen row shows no signal
+        -- (signal_rate 0 or NULL), same rule as dominant_protocol, instead
+        -- of the alphabetically first protocol of an all-zero day.
+        IF(
+            COALESCE(i.latest_intelligence.signal_rate, 0) = 0,
+            NULL,
+            i.latest_intelligence.protocol
+        ) AS latest_protocol,
 
         i.latest_intelligence.intelligence_state
             AS latest_intelligence_state,

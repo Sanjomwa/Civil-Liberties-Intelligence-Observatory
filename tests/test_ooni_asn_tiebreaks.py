@@ -88,6 +88,23 @@ def test_latest_protocol_order_is_total():
     ) in body
 
 
+def test_latest_protocol_is_null_when_no_signal():
+    body = _sql_body(ASN_MART_SQL)
+    assert (
+        "IF( COALESCE(i.latest_intelligence.signal_rate, 0) = 0, NULL, "
+        "i.latest_intelligence.protocol ) AS latest_protocol"
+    ) in body
+
+
+def test_blocking_share_is_computed_before_rank_filter():
+    body = _sql_body(ASN_MART_SQL)
+    assert (
+        "SAFE_DIVIDE( protocol_blocked_events, "
+        "SUM(protocol_blocked_events) OVER (PARTITION BY asn) ) AS blocking_share"
+    ) in body
+    assert "ranked.blocking_share ) AS primary_blocking_protocol_share" in body
+
+
 # ---------------------------------------------------------------------------
 # Display label
 # ---------------------------------------------------------------------------

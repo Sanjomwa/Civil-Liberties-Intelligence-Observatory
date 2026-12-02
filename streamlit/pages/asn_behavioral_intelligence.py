@@ -112,7 +112,8 @@ row = asn_df.iloc[0]
 # KPI ROW
 # ============================================================
 
-c1, c2, c3, c4 = st.columns(4)
+# TD-167 (2026-12-02): 2 x 2 grid so long labels do not truncate.
+c1, c2 = st.columns(2)
 
 c1.metric(
     "Measurement anomaly score (experimental)",
@@ -123,6 +124,8 @@ c2.metric(
     "Evidence Reliability",
     f"{row['data_reliability_score']:.2f}"
 )
+
+c3, c4 = st.columns(2)
 
 c3.metric(
     "Dominant Protocol",
