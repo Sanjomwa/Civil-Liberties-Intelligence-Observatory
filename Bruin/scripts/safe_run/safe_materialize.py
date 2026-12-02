@@ -83,12 +83,15 @@ USAGE
 """
 
 import argparse
+import json
 import logging
 import os
 import re
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -136,24 +139,116 @@ OONI_VERDICT_LAYER_ASSETS = {
     "int.ooni_measurement_verdicts",
 }
 
-# Per-rebuild scan volumes, measured in the 2026-07-06 cost audit
-# (INFORMATION_SCHEMA.JOBS_BY_PROJECT, on-demand us-central1 at
-# $6.25/TiB). Every asset not listed here was measured sub-GiB per
-# materialization; they are counted but not priced.
+# TD-169: the cost estimate is a BigQuery dry run of each rendered asset
+# (estimate_asset). This table is only the FALLBACK, used when an asset
+# cannot be dry-run to a trustworthy figure: its dry run is a LOWER_BOUND
+# (an EXTERNAL source, so BigQuery cannot know the bytes), or `bruin render`
+# or the dry run failed. Values are measured billed GiB per rebuild
+# (INFORMATION_SCHEMA.JOBS_BY_PROJECT, on-demand us-central1 at $6.25/TiB).
+# Each entry names its source; an asset not listed here and not dry-runnable
+# is reported as "not estimated", never as zero.
 MEASURED_REBUILD_GIB = {
-    "stg.ooni_measurements": 11.4,
-    "stg.ooni_dns_observations": 30.0,
-    "stg.ooni_tcp_observations": 30.0,
-    "stg.ooni_tls_observations": 30.0,
-    "stg.ooni_http_observations": 30.0,
-    # Added after the cost audit (ADR-0017). Billed 20.26 GiB in the
-    # 2026-11-23 cascade (INFORMATION_SCHEMA.JOBS, read 2026-11-30).
-    "int.ooni_zero_accuracy_measurements": 20.0,
-    # Measured 1.718-1.719 GiB per rebuild: INFORMATION_SCHEMA.JOBS_BY_PROJECT
-    # job history of 2026-11-30, and a bq dry run on 2026-12-02 (TD-167).
-    "features.protocol_daily_signals": 1.7,
+    # Reads an EXTERNAL Parquet table, so its dry run is LOWER_BOUND 0.
+    # Last real rebuild billed 61.47 GiB (job of 2026-07-06).
+    "stg.ooni_measurements": 61.5,
+    # The dry run covers it (UPPER_BOUND, equal to the real bytes); kept in
+    # case render fails. Billed 20.26 GiB in the 2026-11-23 cascade and
+    # again on 2026-12-02 (TD-168 found no output-neutral way to cut it).
+    "int.ooni_zero_accuracy_measurements": 20.3,
 }
 USD_PER_TIB = 6.25
+MIB = 1024 ** 2
+GIB = 1024 ** 3
+# BigQuery bills at least 10 MiB per table a query references.
+MIN_BILLED_BYTES_PER_TABLE = 10 * MIB
+DRY_RUN_TIMEOUT_S = 120
+ESTIMATE_WORKERS = 4
+
+
+def fmt_bytes(n: float) -> str:
+    """GiB to one decimal at or above 1 GiB; MiB to one decimal below."""
+    return f"{n / GIB:.1f} GiB" if n >= GIB else f"{n / MIB:.1f} MiB"
+
+
+@dataclass
+class Estimate:
+    """One asset's cost estimate. billed_bytes is None when not estimated."""
+    billed_bytes: float | None
+    method: str  # "dry run" | "fallback" | "not estimated"
+    note: str = ""
+    upper_bound: bool = False
+
+
+def dry_run_sql(sql: str) -> dict:
+    """Dry-run a query through the bq CLI; return statistics.query. Bills 0.
+
+    Raises RuntimeError on any failure (the caller falls back).
+    """
+    proc = subprocess.run(
+        ["bq", "query", "--use_legacy_sql=false", "--dry_run", "--format=json"],
+        input=sql, capture_output=True, text=True, timeout=DRY_RUN_TIMEOUT_S,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"bq dry run failed: {proc.stderr.strip()[:200]}")
+    try:
+        return json.loads(proc.stdout)["statistics"]["query"]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise RuntimeError(f"unreadable bq dry-run output: {exc}") from exc
+
+
+def _fallback(name: str, reason: str) -> Estimate:
+    if name in MEASURED_REBUILD_GIB:
+        return Estimate(MEASURED_REBUILD_GIB[name] * GIB, "fallback",
+                        f"measured figure; {reason}")
+    return Estimate(None, "not estimated", reason)
+
+
+def estimate_asset(asset: dict) -> Estimate:
+    """Estimate one asset's billed bytes per rebuild. Never raises."""
+    name = asset.get("name", "?")
+    try:
+        mat = (asset.get("materialization") or {}).get("type")
+        if asset.get("type") != "bq.sql":
+            return Estimate(None, "not estimated", f"non-SQL: {asset.get('type')} asset")
+        if mat != "table":
+            return Estimate(None, "not estimated", "non-SQL: no table materialization")
+        path = (asset.get("executable_file") or {}).get("path")
+        if not path:
+            return _fallback(name, "no asset file path")
+        try:
+            rendered = subprocess.run(
+                ["bruin", "render", str(path)], cwd=str(PIPELINE_DIR),
+                capture_output=True, text=True, timeout=DRY_RUN_TIMEOUT_S,
+            )
+            if rendered.returncode != 0 or not rendered.stdout.strip():
+                raise RuntimeError(f"bruin render failed: {rendered.stderr.strip()[:200]}")
+            stats = dry_run_sql(rendered.stdout)
+            accuracy = stats.get("totalBytesProcessedAccuracy")
+            if accuracy == "LOWER_BOUND":
+                return _fallback(name, "dry run is a LOWER_BOUND (external source)")
+            processed = int(stats["totalBytesProcessed"])
+            tables = len(stats.get("referencedTables") or [])
+        except (RuntimeError, OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+            return _fallback(name, f"dry run unavailable ({exc})")
+        billed = max(processed, MIN_BILLED_BYTES_PER_TABLE * tables)
+        return Estimate(billed, "dry run", f"{tables} table(s) referenced",
+                        upper_bound=accuracy == "UPPER_BOUND")
+    except Exception as exc:  # the estimate must never block a run
+        log.warning("cost estimate for %s failed: %s", name, exc)
+        return _fallback(name, f"estimate error ({exc})")
+
+
+def estimate_scope(assets: list[dict], names: set[str]) -> dict[str, Estimate]:
+    """Estimate every asset in scope, a few at a time. Never raises."""
+    by_name = {a["name"]: a for a in assets}
+    todo = sorted(names)
+    try:
+        with ThreadPoolExecutor(max_workers=ESTIMATE_WORKERS) as pool:
+            results = list(pool.map(lambda n: estimate_asset(by_name.get(n, {"name": n})), todo))
+        return dict(zip(todo, results))
+    except Exception as exc:
+        log.warning("cost estimate failed (%s); falling back to measured figures", exc)
+        return {n: _fallback(n, f"estimate error ({exc})") for n in todo}
 
 
 def read_asset_name(path: Path) -> str:
@@ -237,28 +332,31 @@ def dedupe_roots(roots: list[str], children: dict[str, list[str]]) -> list[str]:
     return keep
 
 
-def describe_scope(names: set[str]) -> str:
+def describe_scope(names: set[str], estimates: dict[str, Estimate] | None = None) -> str:
     """Human-readable cost/scope note for a set of assets to be rebuilt."""
-    priced = {n: MEASURED_REBUILD_GIB[n] for n in names if n in MEASURED_REBUILD_GIB}
-    gib = sum(priced.values())
-    usd = gib / 1024 * USD_PER_TIB
+    if estimates is None:
+        estimates = {n: _fallback(n, "no dry run attempted") for n in names}
     lines = [f"    {len(names)} asset(s) will be rebuilt (bruin decides execution order)"]
+    total = 0.0
+    n_est = 0
     for name in sorted(names):
-        mark = f"  ~{MEASURED_REBUILD_GIB[name]:.0f} GiB/rebuild" if name in priced else ""
-        lines.append(f"      - {name}{mark}")
-    if priced:
-        lines.append(
-            f"    estimated billed scan: ~{gib:.0f} GiB (~${usd:.2f} at "
-            f"${USD_PER_TIB}/TiB on-demand), from measured per-rebuild figures "
-            f"(2026-07-06 cost audit, plus later measurements); "
-            f"{len(names) - len(priced)} other "
-            f"asset(s) were measured sub-GiB and are not priced here"
-        )
-    else:
-        lines.append(
-            "    estimated billed scan: below the cost audit's measurement "
-            "floor (every asset in scope was measured sub-GiB per rebuild)"
-        )
+        est = estimates.get(name) or _fallback(name, "no estimate")
+        if est.billed_bytes is None:
+            lines.append(f"      - {name}  not estimated ({est.note})")
+            continue
+        n_est += 1
+        total += est.billed_bytes
+        bound = "<= " if est.upper_bound else ""
+        detail = f"{est.method}: {est.note}" if est.method == "fallback" else est.method
+        lines.append(f"      - {name}  {bound}{fmt_bytes(est.billed_bytes)}  [{detail}]")
+    usd = total / 1024 ** 4 * USD_PER_TIB
+    lines.append(
+        f"    estimated billed scan: {fmt_bytes(total)} (~${usd:.2f} at "
+        f"${USD_PER_TIB}/TiB on-demand) across {n_est} of {len(names)} asset(s); "
+        f"{len(names) - n_est} not estimated and not counted. Dry-run figures "
+        f"include BigQuery's 10 MiB minimum per referenced table; '<=' marks "
+        f"an upper bound."
+    )
     return "\n".join(lines)
 
 
@@ -487,7 +585,7 @@ def main() -> int:
         scope |= {root} | downstream_closure(children, root)
 
     log.info("cascade plan: %d starting asset(s) -> %d asset(s) total\n%s",
-             len(roots), len(scope), describe_scope(scope))
+             len(roots), len(scope), describe_scope(scope, estimate_scope(assets, scope)))
 
     check_contract_bound(scope, args.allow_contract_bound)
     check_ooni_verdict_reminder(scope)
