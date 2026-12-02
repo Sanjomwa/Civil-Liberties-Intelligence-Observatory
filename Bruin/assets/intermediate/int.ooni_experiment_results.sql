@@ -27,14 +27,67 @@ materialization:
 columns:
   - name: experiment_result_id
     type: string
+    description: MD5 hash (hex) of observation_id, result_state and blocking_detail joined with '|'. Unique per row; the table's grain is one interpreted result per protocol observation.
     checks:
       - name: not_null
       - name: unique
+  - name: observation_id
+    type: string
+    description: Identifier of the protocol observation (one DNS answer or lookup, TCP connection, TLS handshake or HTTP request) taken from the staging observation tables.
+  - name: measurement_id
+    type: string
+    description: OONI measurement the observation belongs to. Many observations share one measurement_id.
+  - name: country
+    type: string
+    description: Two-letter ISO 3166-1 country code of the probe.
+  - name: probe_asn
+    type: integer
+    description: Autonomous system number of the network the probe ran on.
+  - name: probe_network_name
+    type: string
+    description: Name of the probe's network as reported in the measurement.
+  - name: test_name
+    type: string
+    description: OONI test that produced the measurement, for example signal, whatsapp, telegram or dnscheck.
+  - name: test_version
+    type: string
+    description: Version of the OONI test that produced the measurement.
+  - name: target
+    type: string
+    description: Input of the measurement (the URL or hostname the test was given); NULL when the test has no input.
+  - name: measurement_start_time
+    type: timestamp
+    description: UTC time the probe started the measurement.
+  - name: measurement_date
+    type: date
+    description: UTC calendar date of measurement_start_time.
+  - name: protocol
+    type: string
+    description: Protocol layer of the observation. One of dns, tcp, tls, http.
+  - name: observation_target
+    type: string
+    description: What the observation was about. dns - the queried hostname; tcp - the IP address; tls - the server name, or the IP address when there is none; http - the request URL, or the measurement target when there is none.
+  - name: endpoint_ip
+    type: string
+    description: IP address involved. dns - the answer value; tcp and tls - the connected address; NULL for http.
+  - name: endpoint_port
+    type: integer
+    description: Port of the connection for tcp and tls observations; NULL for dns and http.
+  - name: failure_reason
+    type: string
+    description: Raw failure string the probe reported for the observation (DNS, TCP, TLS or HTTP failure); NULL when the observation reported no failure.
   - name: result_state
     type: string
+    description: Interpretation of the single observation. BLOCKED (interference evidence, such as a bogon DNS answer, a TCP or TLS reset, or HTTP 451), OK, DOWN (NXDOMAIN or timeout) or UNKNOWN. Set before the zero-accuracy flag and not changed by it.
     checks:
       - name: accepted_values
         value: [BLOCKED, OK, DOWN, UNKNOWN]
+  - name: blocking_detail
+    type: string
+    description: Protocol-prefixed label for the reason behind result_state, for example dns.bogon, dns.nxdomain, tcp.rst, tls.timeout, http.451 or http.ok. Failure strings not otherwise classified appear as the lower-cased failure prefixed with the protocol.
+  - name: confidence_score
+    type: float
+    description: Fixed heuristic confidence in result_state, between 0 and 1 (for example 0.90 for a bogon DNS answer or HTTP 451, 0.80 for a TCP reset, 0.70 for a successful observation, 0.40 to 0.45 for unclassified failures). Not a probability.
   - name: exclusion_reason
     type: string
     description: |
@@ -67,6 +120,12 @@ columns:
       and reporting.mart_pressure_attribution_ooni_daily) and
       features.ooni_weekly_signals' direct read. Flagged rows are kept
       here, not deleted, so they stay traceable.
+  - name: is_blocking_signal
+    type: boolean
+    description: TRUE when result_state is BLOCKED and ooni_zero_accuracy_rule_id is NULL; FALSE otherwise. The flag counting assets use for blocked observations.
+  - name: int_extracted_at
+    type: timestamp
+    description: Time this table was built (UTC).
 
 custom_checks:
   - name: zero_accuracy_rows_never_blocking

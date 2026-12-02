@@ -7,6 +7,10 @@ default_connections:
   duckdb: duckdb-parquet
   google_cloud_platform: bigquery-default
 
+# TD-170: push each asset's column descriptions to BigQuery after it runs.
+metadata_push:
+  bigquery: true
+
 variables:
   bq_dataset:
     type: string

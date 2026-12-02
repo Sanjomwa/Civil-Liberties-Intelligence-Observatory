@@ -26,27 +26,173 @@ materialization:
 columns:
   - name: feature_id
     type: string
+    description: MD5 hash (hex) of country, measurement_date, protocol, test_family and asn joined with '|'. Unique per row.
     checks:
       - name: not_null
       - name: unique
   - name: measurement_date
     type: date
+    description: UTC calendar date the observations were measured. Part of the grain.
     checks:
       - name: not_null
   - name: country
     type: string
+    description: Two-letter ISO 3166-1 country code of the probes. Part of the grain.
     checks:
       - name: not_null
   - name: protocol
     type: string
+    description: Protocol layer of the observations. One of dns, tcp, tls, http. Part of the grain.
     checks:
       - name: not_null
       - name: accepted_values
         value: [dns, http, tcp, tls]
+  - name: test_family
+    type: string
+    description: Group of OONI tests. web (web_connectivity), messaging (whatsapp, telegram, signal, facebook_messenger), circumvention (tor, psiphon), dns (dnscheck); any other test appears under its own lower-cased name. Part of the grain.
+  - name: asn
+    type: string
+    description: Autonomous system number of the probe's network as text, or 'unknown' when absent. Part of the grain.
   - name: feature_grain
     type: string
+    description: Constant 'country_date_protocol_test_family_asn', naming the row grain.
     checks:
       - name: not_null
+  - name: measurement_count
+    type: integer
+    description: Distinct measurements in the group.
+  - name: observation_count
+    type: integer
+    description: Observation rows in the group, after the zero-accuracy filter applied upstream.
+  - name: distinct_observation_count
+    type: integer
+    description: Distinct observation identifiers in the group.
+  - name: ok_events
+    type: integer
+    description: Observations with result_state OK.
+  - name: blocked_events
+    type: integer
+    description: Observations with result_state BLOCKED.
+  - name: down_events
+    type: integer
+    description: Observations with result_state DOWN (NXDOMAIN or timeout).
+  - name: unknown_events
+    type: integer
+    description: Observations with result_state UNKNOWN.
+  - name: dns_bogon_events
+    type: integer
+    description: Observations with blocking_detail dns.bogon or dns.bogon_probe_reported (a bogon answer, or the probe's own bogon verdict).
+  - name: dns_nxdomain_events
+    type: integer
+    description: Observations with blocking_detail dns.nxdomain.
+  - name: tcp_reset_events
+    type: integer
+    description: Observations with blocking_detail tcp.rst (connection reset).
+  - name: tcp_timeout_events
+    type: integer
+    description: Observations with blocking_detail tcp.timeout.
+  - name: tls_reset_events
+    type: integer
+    description: Observations with blocking_detail tls.rst (connection reset during the TLS handshake).
+  - name: tls_handshake_failure_events
+    type: integer
+    description: Observations with a tls.* blocking_detail other than tls.ok and tls.rst.
+  - name: http_451_events
+    type: integer
+    description: Observations with blocking_detail http.451 (HTTP 451, unavailable for legal reasons).
+  - name: http_error_events
+    type: integer
+    description: Observations with an http.* blocking_detail other than http.ok and http.451.
+  - name: avg_confidence_score
+    type: float
+    description: Mean observation confidence_score in the group (NULL scores count as 0), between 0 and 1.
+  - name: avg_measurement_confidence
+    type: float
+    description: Mean over the group's measurements of each measurement's mean observation confidence_score, between 0 and 1.
+  - name: high_confidence_blocked_events
+    type: integer
+    description: Blocking-signal observations whose confidence_score maps to level HIGH in marts.dim_censorship_confidence.
+  - name: medium_confidence_blocked_events
+    type: integer
+    description: Blocking-signal observations whose confidence_score maps to level MEDIUM in marts.dim_censorship_confidence.
+  - name: low_confidence_blocked_events
+    type: integer
+    description: Blocking-signal observations whose confidence_score maps to level LOW in marts.dim_censorship_confidence.
+  - name: blocked_rate_observation_weighted
+    type: float
+    description: Blocking-signal observations divided by observation_count, between 0 and 1.
+  - name: blocked_rate_measurement_weighted
+    type: float
+    description: Measurements with at least one blocking-signal observation divided by measurement_count, between 0 and 1.
+  - name: unknown_rate
+    type: float
+    description: unknown_events divided by observation_count, between 0 and 1.
+  - name: down_rate
+    type: float
+    description: down_events divided by observation_count, between 0 and 1.
+  - name: confidence_weighted_interference
+    type: float
+    description: Sum of confidence_score over blocking-signal observations divided by observation_count, between 0 and 1.
+  - name: signal_rate
+    type: float
+    description: The day's headline interference rate; equal to confidence_weighted_interference. The series the baselines, delta and z-score are computed on.
+  - name: baseline_signal_rate_30d
+    type: float
+    description: Mean signal_rate over the same country, protocol, test_family and asn in the 30 days before this date (this date excluded). NULL when there are no prior days.
+  - name: baseline_signal_stddev_30d
+    type: float
+    description: Sample standard deviation of signal_rate over the same 30 prior days. NULL with fewer than two prior days.
+  - name: baseline_days_30d
+    type: integer
+    description: Number of prior days with a signal_rate within the 30-day window.
+  - name: baseline_signal_rate_90d
+    type: float
+    description: Mean signal_rate over the 90 days before this date (this date excluded).
+  - name: baseline_signal_stddev_90d
+    type: float
+    description: Sample standard deviation of signal_rate over the same 90 prior days. NULL with fewer than two prior days.
+  - name: baseline_days_90d
+    type: integer
+    description: Number of prior days with a signal_rate within the 90-day window.
+  - name: baseline_signal_stddev_effective
+    type: float
+    description: Standard deviation used to scale the z-score. The 30-day value if non-zero, else the 90-day value if non-zero, else 0, but never below the floor of 0.0005.
+  - name: signal_delta_30d
+    type: float
+    description: signal_rate minus baseline_signal_rate_30d. NULL when there is no 30-day baseline.
+  - name: signal_zscore_30d
+    type: float
+    description: signal_delta_30d divided by baseline_signal_stddev_effective. Signed.
+  - name: anomaly_score
+    type: float
+    description: Absolute value of signal_zscore_30d.
+  - name: coverage_score
+    type: float
+    description: measurement_count divided by a target of 30 measurements per day, capped at 1.
+  - name: sample_quality_score
+    type: float
+    description: Weighted sample-quality score capped at 1. 0.50 times coverage_score, plus 0.30 times observation_count over a target of 100 (capped at 1), plus 0.20 times (1 minus unknown_rate).
+  - name: low_sample_flag
+    type: boolean
+    description: TRUE when measurement_count is below 5.
+  - name: sparse_window_flag
+    type: boolean
+    description: TRUE when baseline_days_30d is below 7 (a NULL count counts as 0).
+  - name: zero_variance_flag
+    type: boolean
+    description: TRUE when both the 30-day and 90-day baseline standard deviations are 0 or NULL and signal_rate still differs from baseline_signal_rate_30d by more than 1e-9. A deviation measured against a flat history.
+  - name: high_unknown_flag
+    type: boolean
+    description: TRUE when unknown_rate is 0.50 or higher.
+  - name: guardrail_config_json
+    type: string
+    description: JSON object recording the thresholds used for the flags and scores in this row (minimum measurements per day, minimum baseline days, targets, standard-deviation floor, equality tolerance).
+  - name: feature_version
+    type: string
+    description: Version label of the feature logic, 'protocol_daily_signals_v3'.
+  - name: computed_at
+    type: timestamp
+    description: Time this table was built (UTC).
   - name: network_name
     type: string
     description: |

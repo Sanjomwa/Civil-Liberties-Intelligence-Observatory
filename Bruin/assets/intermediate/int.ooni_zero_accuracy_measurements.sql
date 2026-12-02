@@ -33,10 +33,19 @@ description: |
   - SCORE rules are evaluated here from stg.ooni_measurements'
     raw_measurement (needed for annotations.engine_version and
     test_keys.targets, neither of which any typed column carries). That
-    scan is restricted to the test names that have adopted scorer rules,
-    so the table's test_name clustering prunes it: ~246 MB billed per
-    rebuild on 2026-11-22, against ~33 GB for the whole raw_measurement
-    column. The first custom check below fails if an adopted scorer rule
+    scan is restricted to the test names that have adopted scorer rules.
+    TD-168 (2026-12-02): this scan bills 20.26 GiB per rebuild, not the
+    ~246 MB an earlier version of this comment recorded. The table is
+    clustered on (country, test_name), so a test_name filter prunes only
+    to blocks, and signal and tor rows are spread through every day of the
+    table (761 of 761 days), so the filter prunes ~31 GiB of
+    raw_measurement down to ~20 GiB and no further. No output-neutral
+    change inside this asset lowers it: a country filter, a date filter,
+    selecting fewer columns and reading signal and tor separately were
+    each dry-run and none reduced the bytes (signal alone 18.2 GiB, tor
+    alone 15.5 GiB, both together 20.1 GiB). Lowering it needs
+    engine_version and an is-empty-targets flag extracted once upstream, or
+    a different table layout. The first custom check below fails if an adopted scorer rule
     is ever added for a test name outside that restriction, rather than
     letting the new rule silently match nothing.
   - DATE rules (ADR-0018, GEN-F and GEN-O, test_name '*' = every test)
@@ -86,13 +95,33 @@ custom_checks:
 columns:
   - name: measurement_id
     type: string
+    description: OONI measurement identifier. Grain is one row per measurement that meets at least one adopted zero-accuracy rule.
     checks:
       - name: not_null
       - name: unique
+  - name: test_name
+    type: string
+    description: OONI test that produced the measurement, for example signal or tor.
+  - name: test_version
+    type: string
+    description: Version of the OONI test, defaulting to '0.0.0' when the measurement carries none.
   - name: ooni_zero_accuracy_rule_id
     type: string
+    description: Identifier of the first matching adopted rule in OONI's own code order (lowest rule_order), for example SIG-B3, TOR-1, GEN-F or GEN-O.
     checks:
       - name: not_null
+  - name: ooni_zero_accuracy_rules_met
+    type: string
+    description: Comma-separated identifiers of every adopted rule the measurement meets, in rule_order, for traceability.
+  - name: rules_version
+    type: string
+    description: Version of the rule set in marts.dim_ooni_zero_accuracy_rules that produced the match.
+  - name: ooni_commit
+    type: string
+    description: Commit of OONI's backend code that the matching rule was transcribed from.
+  - name: int_extracted_at
+    type: timestamp
+    description: Time this table was built (UTC).
 @bruin */
 
 WITH rules AS (

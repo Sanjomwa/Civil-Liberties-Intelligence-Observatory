@@ -20,6 +20,75 @@ materialization:
   strategy: create+replace
 
 columns:
+  - name: asn
+    type: string
+    description: Autonomous system number as text, or 'unknown'. The table's grain is one row per ASN for the configured country, over the full history in features.protocol_daily_signals (a lifetime snapshot, not a time series).
+  - name: observation_days
+    type: integer
+    description: Distinct measurement dates with any observation on this ASN.
+  - name: last_data_observation_date
+    type: date
+    description: Latest measurement_date with an observation on this ASN.
+  - name: measurement_count
+    type: integer
+    description: Sum of the daily measurement counts across all of the ASN's days, protocols and test families. A measurement observed on several protocols is counted once per protocol.
+  - name: observation_count
+    type: integer
+    description: Sum of the daily observation counts across all of the ASN's days, protocols and test families.
+  - name: avg_blocking_rate
+    type: float
+    description: Mean over the ASN's daily rows of blocked_rate_observation_weighted (blocking-signal observations over observations), between 0 and 1.
+  - name: avg_weighted_blocking
+    type: float
+    description: Mean over the ASN's daily rows of confidence_weighted_interference, between 0 and 1. The base for normalized_weighted_signal and censorship_intensity_tier.
+  - name: blocking_variability
+    type: float
+    description: Sample standard deviation of the ASN's daily signal_rate values. NULL with fewer than two rows.
+  - name: total_blocked_events
+    type: integer
+    description: Sum of blocked_events across all of the ASN's days, protocols and test families.
+  - name: avg_sample_quality_score
+    type: float
+    description: Mean of the daily sample_quality_score, between 0 and 1.
+  - name: low_sample_days
+    type: integer
+    description: Number of the ASN's daily rows flagged low_sample_flag (fewer than 5 measurements).
+  - name: sparse_window_days
+    type: integer
+    description: Number of the ASN's daily rows flagged sparse_window_flag (fewer than 7 prior baseline days).
+  - name: zero_variance_days
+    type: integer
+    description: Number of the ASN's daily rows flagged zero_variance_flag.
+  - name: feature_version
+    type: string
+    description: Version label of features.protocol_daily_signals that fed this row.
+  - name: expected_observation_days
+    type: integer
+    description: Distinct measurement dates in features.protocol_daily_signals for the configured country (all ASNs). The denominator of coverage_ratio; the same value on every row.
+  - name: coverage_ratio
+    type: float
+    description: observation_days divided by expected_observation_days, between 0 and 1.
+  - name: normalized_weighted_signal
+    type: float
+    description: avg_weighted_blocking divided by the highest avg_weighted_blocking across all ASNs in the table, so the top ASN is 1. NULL when that maximum is 0.
+  - name: evidence_maturity_score
+    type: float
+    description: observation_days divided by 90, capped at 1. Reaches 1 at 90 observed days.
+  - name: maturity_adjusted_signal
+    type: float
+    description: normalized_weighted_signal (0 if NULL) times LOG(1 + total_blocked_events) times evidence_maturity_score, rounded to 4 decimals. LOG is the natural logarithm.
+  - name: display_asn
+    type: string
+    description: ASN as recorded in marts.dim_asn. NULL when the ASN has no entry in that dimension.
+  - name: network_class
+    type: string
+    description: Network classification from marts.dim_asn (for example MAJOR_KENYA_PROVIDER). NULL when the ASN has no entry in that dimension.
+  - name: is_kenya_observability_core
+    type: boolean
+    description: Flag from marts.dim_asn marking ASNs in the core observability set. NULL when the ASN has no entry in that dimension.
+  - name: censorship_sensitivity_score
+    type: float
+    description: Sensitivity weight from marts.dim_asn, used as a multiplier in behavioral_priority_score (0.50 when NULL). NULL when the ASN has no entry in that dimension.
   - name: dominant_protocol
     type: string
     description: |
@@ -43,6 +112,60 @@ columns:
       blocked events across protocols, in [0, 1]. NULL when dominant_protocol
       is NULL (no signal) or the ASN has no blocked events (TD-167; before
       this it was always 1.0 or NULL).
+  - name: total_active_protocols
+    type: integer
+    description: Number of protocols with at least one blocked event on this ASN (0 to 4).
+  - name: protocol_diversity_score
+    type: integer
+    description: Computed identically to total_active_protocols (the number of protocols with at least one blocked event); kept as a separate column for existing consumers.
+  - name: intelligence_version
+    type: string
+    description: Version label of intelligence.protocol_relationships that fed this row. NULL when the ASN has no rows there.
+  - name: coupled_escalation_days
+    type: integer
+    description: Rows on this ASN in intelligence.protocol_relationships whose intelligence_state is COUPLED_PROTOCOL_ESCALATION; 0 when none.
+  - name: isolated_escalation_days
+    type: integer
+    description: Rows on this ASN in intelligence.protocol_relationships whose intelligence_state is ISOLATED_PROTOCOL_ESCALATION; 0 when none.
+  - name: max_intelligence_confidence_score
+    type: float
+    description: Highest final_confidence_score among the ASN's rows in intelligence.protocol_relationships.
+  - name: latest_intelligence_date
+    type: date
+    description: Latest measurement_date with a row for this ASN in intelligence.protocol_relationships.
+  - name: latest_intelligence_state
+    type: string
+    description: intelligence_state of the same row that latest_protocol is taken from.
+  - name: latest_confidence_level
+    type: string
+    description: final_confidence_level of the same row that latest_protocol is taken from.
+  - name: strongest_driver_protocol
+    type: string
+    description: strongest_driver_protocol of the same row that latest_protocol is taken from; the protocol identified as leading the escalation.
+  - name: strongest_driver_lag_days
+    type: integer
+    description: strongest_driver_lag_days of the same row that latest_protocol is taken from; the lag in days of that driver protocol.
+  - name: behavioral_priority_score
+    type: float
+    description: maturity_adjusted_signal times censorship_sensitivity_score (0.50 if NULL) times (1 plus 0.02 times coupled_escalation_days), rounded to 4 decimals. The input to behavioral_class.
+  - name: data_reliability_score
+    type: float
+    description: 0.60 times coverage_ratio plus 0.40 times avg_sample_quality_score (NULLs count as 0), rounded to 4 decimals, between 0 and 1.
+  - name: behavioral_class
+    type: string
+    description: Band of behavioral_priority_score. HIGH_SIGNAL_PROVIDER at 1.00 or more, ELEVATED_SIGNAL_PROVIDER at 0.35 or more, VARIABLE_BEHAVIOR at 0.05 or more, otherwise STABLE.
+  - name: censorship_intensity_tier
+    type: string
+    description: Band of avg_weighted_blocking. VERY_HIGH at 0.0035 or more, HIGH at 0.0025 or more, MEDIUM at 0.0015 or more, otherwise LOW.
+  - name: summary_insight
+    type: string
+    description: One-sentence text label chosen by fixed rules from network_class, avg_weighted_blocking, data_reliability_score, coverage_ratio and coupled_escalation_days. Not free-form analysis.
+  - name: reporting_version
+    type: string
+    description: Version label of this mart's logic, 'asn_behavior_profile_mart_v7_1'.
+  - name: snapshot_at
+    type: timestamp
+    description: Time this table was built (UTC).
 @bruin */
 
 

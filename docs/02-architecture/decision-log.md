@@ -27,6 +27,8 @@ An index of Architecture Decision Records. Individual ADRs live in `docs/02-arch
 | — | Deterministic tie-breaks for `network_name`, `dominant_protocol` and `latest_protocol` in the OONI marts; NULL `dominant_protocol` when no protocol showed a signal (TD-166; no ADR, see the 2026-12-02 narrative entry) | Done (working tree; committed by the maintainer) | 2026-12-02 |
 | — | `latest_protocol` NULL on no signal and a real `primary_blocking_protocol_share` in the ASN mart; cost-table entry for `features.protocol_daily_signals`; 2 x 2 KPI grid on the ASN page (TD-167; no ADR, see the 2026-12-02 narrative entry) | Done (working tree; committed by the maintainer) | 2026-12-02 |
 
+| — | Zero-accuracy scan analysed, no change possible inside the asset (TD-168, open); dry-run cost estimates in `safe_materialize.py` (TD-169); column descriptions for six key tables pushed to BigQuery and `metadata_push` enabled (TD-170). No ADR; see the 2026-12-02 narrative entry | Done (working tree; committed by the maintainer) | 2026-12-02 |
+
 New ADRs are appended here as they are written, in numeric order. A superseded ADR's status is updated here and in the ADR itself; the ADR file is never edited to remove its original content.
 
 ## Narrative decision log
@@ -679,3 +681,13 @@ Floating-point summation order in `AVG`/`STDDEV` was left alone, as scoped. Stor
 - **ASN page KPI cards** are a 2 x 2 grid. Labels are unchanged.
 
 **Proof.** After a rebuild with `safe_materialize.py`, `latest_protocol` was NULL for 69 of 71 ASNs and equal to the highest-`signal_rate` protocol for the other 2. The share was NULL for the same 57 ASNs as `dominant_protocol`, within [0, 1], and below 1 for 4 of the 14 others (minimum 0.75). Categorical and rounded-numeric fingerprints of all other columns were identical before and after.
+
+### 2026-12-02 — Zero-accuracy scan analysed, dry-run cost estimates, column descriptions (TD-168, TD-169, TD-170)
+
+**Why.** Three follow-ups from the cost and documentation review: `int.ooni_zero_accuracy_measurements` bills 20.26 GiB per rebuild for a 2.7 MB table; `safe_materialize.py` priced a cascade from a hand-kept table; and BigQuery held no column descriptions for the key OONI tables.
+
+**TD-168 (open).** The asset's description claimed about 246 MB per rebuild. Dry runs of the rendered SQL show 20.1 GiB. The scan has to read `raw_measurement` (`annotations.engine_version` for SIG-B5, whether `test_keys.targets` is empty for TOR-1), and the table's `test_name` filter prunes only to blocks: signal and tor rows occur on all 761 days. A country filter, a date bound, selecting fewer columns, reading `raw_test_keys`, and reading signal and tor separately were each dry-run, and none reduced the bytes (signal alone 18.2 GiB, tor alone 15.5 GiB, together 20.1 GiB). The decision was to change no SQL and not rebuild: there was no output-neutral reduction to verify, and a rebuild would have billed about 20 GiB (29.7 GiB with its cascade) to reproduce the same table. Only the stale figure in the description was corrected. The reduction that would work extracts the two fields once upstream or changes the table layout; both touch assets outside this item.
+
+**TD-169.** The estimate is now a BigQuery dry run of each rendered table asset, with the 10 MiB per-referenced-table floor, and the measured table is only a fallback for external sources (LOWER_BOUND) and failures. It never blocks a run. The full cascade from `stg.ooni_measurements` now shows 298.0 GiB across 26 of 31 assets where the old table priced seven. External sources are detected through LOWER_BOUND accuracy, not per table.
+
+**TD-170.** All 169 columns of six tables are declared with types and descriptions in their `@bruin` headers; no check and no SQL changed. `metadata_push: bigquery: true` is set in `Bruin/pipeline.yml`. Descriptions were pushed with `bruin run --only push-metadata` on each file, and the job history shows no query job other than SELECTs in that window, so no table was rebuilt. All 169 columns and the six tables now carry descriptions in BigQuery. The agreement check and panel refresh were not run: no verdict-layer table was rebuilt.
