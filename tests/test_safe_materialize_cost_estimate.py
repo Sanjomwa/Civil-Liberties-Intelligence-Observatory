@@ -153,6 +153,59 @@ def test_describe_scope_lines_and_total():
     assert f"~${usd:.2f}" in text
 
 
+# TD-173: a failed render or dry run names its reason in the fallback note.
+
+def run_with_streams(stage, stdout, stderr, rc=1):
+    """Fail `stage` ("bruin" or "bq") with the given streams; the other succeeds."""
+    def run(cmd, **kwargs):
+        if cmd[0] == stage:
+            return SimpleNamespace(returncode=rc, stdout=stdout, stderr=stderr)
+        return SimpleNamespace(returncode=0, stdout="SELECT 1", stderr="")
+    return run
+
+
+def failure_note(stage, stdout, stderr):
+    with patch.object(sm.subprocess, "run", side_effect=run_with_streams(stage, stdout, stderr)):
+        return sm.estimate_asset(sql_asset("marts.unknown")).note
+
+
+@pytest.mark.parametrize("stage,prefix", [("bq", "bq dry run failed: "),
+                                          ("bruin", "bruin render failed: ")])
+def test_failure_reason_from_stderr_only(stage, prefix):
+    note = failure_note(stage, stdout="", stderr="\n  first real line  \nsecond line\n")
+    assert prefix + "first real line second line" in note
+
+
+@pytest.mark.parametrize("stage,prefix", [("bq", "bq dry run failed: "),
+                                          ("bruin", "bruin render failed: ")])
+def test_failure_reason_from_stdout_when_stderr_empty(stage, prefix):
+    # bq --dry_run --format=json writes its error to stdout, nothing to stderr.
+    out = "Error in query string: Unrecognized name: no_such_column at [1:8]\n"
+    note = failure_note(stage, stdout=out, stderr="")
+    assert prefix + "Error in query string: Unrecognized name: no_such_column at [1:8]" in note
+
+
+@pytest.mark.parametrize("stage,prefix", [("bq", "bq dry run failed: "),
+                                          ("bruin", "bruin render failed: ")])
+def test_failure_reason_when_both_streams_empty(stage, prefix):
+    note = failure_note(stage, stdout="", stderr="  \n")
+    assert prefix + "no error output (exit 1)" in note
+
+
+def test_failure_reason_joins_bq_wrapped_lines():
+    # Real bq output (2026-12-03): the reason is on the wrapped 2nd/3rd lines.
+    out = ("BigQuery error in query operation: Not found: Table encoded-\n"
+           "joy-485413-k5:reporting.missing_table\n"
+           "was not found in location us-central1\n")
+    note = failure_note("bq", stdout=out, stderr="")
+    assert "reporting.missing_table was not found in location us-central1" in note
+
+
+def test_failure_reason_is_cut_to_200_characters():
+    proc = SimpleNamespace(returncode=1, stdout="", stderr="x" * 500)
+    assert sm.error_reason(proc) == "x" * 200
+
+
 def test_estimate_scope_never_raises_when_the_pool_fails():
     with patch.object(sm, "estimate_asset", side_effect=RuntimeError("boom")):
         out = sm.estimate_scope([sql_asset("x")], {"x"})

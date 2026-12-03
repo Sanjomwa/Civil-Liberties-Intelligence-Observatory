@@ -179,6 +179,25 @@ class Estimate:
     upper_bound: bool = False
 
 
+ERROR_REASON_MAX_CHARS = 200
+
+
+def error_reason(proc: subprocess.CompletedProcess) -> str:
+    """The reason a subprocess failed, for a fallback note (TD-173).
+
+    Takes stderr, or stdout if stderr is empty: `bq query --dry_run
+    --format=json` writes its error to stdout and nothing to stderr. bq also
+    wraps a long error across lines, splitting the reason from its first
+    line, so the stream's non-empty lines are joined with spaces, then cut
+    to ERROR_REASON_MAX_CHARS.
+    """
+    for stream in (proc.stderr, proc.stdout):
+        lines = [ln.strip() for ln in (stream or "").splitlines() if ln.strip()]
+        if lines:
+            return " ".join(lines)[:ERROR_REASON_MAX_CHARS]
+    return f"no error output (exit {proc.returncode})"
+
+
 def dry_run_sql(sql: str) -> dict:
     """Dry-run a query through the bq CLI; return statistics.query. Bills 0.
 
@@ -189,7 +208,7 @@ def dry_run_sql(sql: str) -> dict:
         input=sql, capture_output=True, text=True, timeout=DRY_RUN_TIMEOUT_S,
     )
     if proc.returncode != 0:
-        raise RuntimeError(f"bq dry run failed: {proc.stderr.strip()[:200]}")
+        raise RuntimeError(f"bq dry run failed: {error_reason(proc)}")
     try:
         return json.loads(proc.stdout)["statistics"]["query"]
     except (ValueError, KeyError, TypeError) as exc:
@@ -221,7 +240,7 @@ def estimate_asset(asset: dict) -> Estimate:
                 capture_output=True, text=True, timeout=DRY_RUN_TIMEOUT_S,
             )
             if rendered.returncode != 0 or not rendered.stdout.strip():
-                raise RuntimeError(f"bruin render failed: {rendered.stderr.strip()[:200]}")
+                raise RuntimeError(f"bruin render failed: {error_reason(rendered)}")
             stats = dry_run_sql(rendered.stdout)
             accuracy = stats.get("totalBytesProcessedAccuracy")
             if accuracy == "LOWER_BOUND":
