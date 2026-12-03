@@ -108,6 +108,65 @@ columns:
     type: string
     checks:
       - name: not_null
+
+custom_checks:
+  - name: weekly_counts_match_independent_recount
+    description: |
+      TD-176. Recounts anomalous_total_scored, anomalous_count,
+      blocked_total_observations and blocked_count straight from
+      int.ooni_measurement_verdicts and int.ooni_experiment_results, then
+      FULL OUTER JOINs the recount to this table on (week_start_date,
+      test_name). Returns the number of rows that are on one side only or
+      differ in any of the four counts. Must stay 0.
+      The recount is independent by design: it re-expresses the same
+      definitions without reusing this asset's CTEs. The Saturday week is
+      written as DATE_SUB(d, INTERVAL MOD(EXTRACT(DAYOFWEEK FROM d), 7) DAY),
+      the scored filter as an explicit list of the four OONI verdicts
+      (so a new verdict value would surface as a mismatch), and the
+      zero-accuracy exclusion as a conditional count.
+    query: |
+      WITH recount_verdicts AS (
+        SELECT
+          DATE_SUB(measurement_date, INTERVAL MOD(EXTRACT(DAYOFWEEK FROM measurement_date), 7) DAY) AS wk,
+          test_name,
+          SUM(IF(ooni_verdict IN ('OK', 'CONFIRMED', 'ANOMALOUS', 'FAILED'), 1, 0)) AS n_scored,
+          SUM(IF(ooni_verdict = 'ANOMALOUS', 1, 0)) AS n_anomalous
+        FROM `{{ var.project_id }}.int.ooni_measurement_verdicts`
+        WHERE country = '{{ var.iso2 }}'
+        GROUP BY wk, test_name
+        HAVING n_scored > 0
+      ),
+      recount_observations AS (
+        SELECT
+          DATE_SUB(measurement_date, INTERVAL MOD(EXTRACT(DAYOFWEEK FROM measurement_date), 7) DAY) AS wk,
+          test_name,
+          SUM(IF(ooni_zero_accuracy_rule_id IS NULL, 1, 0)) AS n_obs,
+          SUM(IF(ooni_zero_accuracy_rule_id IS NULL AND result_state = 'BLOCKED', 1, 0)) AS n_blocked
+        FROM `{{ var.project_id }}.int.ooni_experiment_results`
+        WHERE country = '{{ var.iso2 }}'
+        GROUP BY wk, test_name
+        HAVING n_obs > 0
+      ),
+      recount AS (
+        SELECT
+          IFNULL(rv.wk, ro.wk) AS wk,
+          IFNULL(rv.test_name, ro.test_name) AS test_name,
+          rv.n_scored, rv.n_anomalous, ro.n_obs, ro.n_blocked
+        FROM recount_verdicts AS rv
+        FULL OUTER JOIN recount_observations AS ro
+          ON rv.wk = ro.wk AND rv.test_name = ro.test_name
+      )
+      SELECT COUNT(*)
+      FROM `{{ var.project_id }}.features.ooni_weekly_signals` AS f
+      FULL OUTER JOIN recount AS r
+        ON f.week_start_date = r.wk AND f.test_name = r.test_name
+      WHERE f.week_start_date IS NULL
+        OR r.wk IS NULL
+        OR f.anomalous_total_scored IS DISTINCT FROM r.n_scored
+        OR f.anomalous_count IS DISTINCT FROM r.n_anomalous
+        OR f.blocked_total_observations IS DISTINCT FROM r.n_obs
+        OR f.blocked_count IS DISTINCT FROM r.n_blocked
+    value: 0
 @bruin */
 
 WITH thresholds AS (
