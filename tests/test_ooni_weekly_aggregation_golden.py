@@ -297,6 +297,7 @@ def _assert_matches_golden(actual, golden):
 
 
 @requires_bigquery
+@pytest.mark.expensive_bigquery
 def test_finance_bill_2024_weekly_golden():
     from google.cloud import bigquery
 

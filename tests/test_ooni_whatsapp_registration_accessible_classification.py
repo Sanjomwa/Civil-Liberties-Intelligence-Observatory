@@ -178,6 +178,23 @@ def test_whatsapp_registration_accessible_extraction_exists_in_staging():
         "confirm it wasn't changed to a pattern match or a different "
         "target."
     )
+    # TD-177 (2026-12-03): the two live population tests below read this
+    # column instead of re-parsing raw_test_keys (30 GiB per query), so the
+    # whole extraction expression is pinned here. Any change to the URL, the
+    # failure path, the aggregate or its NULL handling fails this test.
+    assert (
+        "( SELECT LOGICAL_AND(JSON_VALUE(elem, '$.failure') IS NULL) "
+        "FROM UNNEST(JSON_EXTRACT_ARRAY(raw_test_keys, '$.requests')) AS elem "
+        "WHERE JSON_VALUE(elem, '$.request.url') = 'https://v.whatsapp.net/v2/register' "
+        ") AS whatsapp_registration_accessible"
+        in sql
+    ), (
+        "TD-126/TD-177 regression: the whatsapp_registration_accessible "
+        "extraction in stg.ooni_measurement_summary.sql has changed. The "
+        "live population tests in this file rely on it being exactly "
+        "LOGICAL_AND($.failure IS NULL) over the v2/register entries of "
+        "$.requests[]; re-derive their equivalence before updating this."
+    )
 
 
 # ---------------------------------------------------------------------
@@ -193,29 +210,34 @@ def test_live_reclassified_population_is_exactly_two():
     characterization and build sessions. This is a real population, not
     a fixed constant -- allow drift as new data lands, but a collapse to
     0 or an unexplained jump would mean either the mechanism changed or
-    this test's own query has drifted from the characterization's."""
+    this test's own query has drifted from the characterization's.
+
+    TD-177 (2026-12-03): this query used to re-parse raw_test_keys from
+    stg.ooni_measurements, which read that whole JSON column (about
+    30 GiB) on every run. It now reads stg.ooni_measurement_summary's
+    whatsapp_registration_accessible, which is the same parse of the same
+    rows: LOGICAL_AND($.failure IS NULL) over the $.requests[] entries
+    whose URL is https://v.whatsapp.net/v2/register, NULL when there is
+    no such entry. The old predicate was "the first such entry's failure
+    (LIMIT 1, no ORDER BY) IS NULL", which is also TRUE when there is no
+    entry, so it maps to IS NOT FALSE. The two agree whenever a row has
+    at most one v2/register entry. With two or more, the old LIMIT 1 was
+    not deterministic, so the old test was only well defined in the
+    case where both forms agree. The extraction expression itself is
+    pinned by test_whatsapp_registration_accessible_extraction_exists_in_staging,
+    so this test cannot drift from it unnoticed."""
     from google.cloud import bigquery
 
     client = bigquery.Client(project=PROJECT_ID)
     query = f"""
-        WITH sole_driver AS (
-          SELECT s.measurement_id, m.raw_test_keys
-          FROM `{PROJECT_ID}.stg.ooni_measurement_summary` s
-          JOIN `{PROJECT_ID}.int.ooni_measurement_verdicts` v USING (measurement_id)
-          JOIN `{PROJECT_ID}.stg.ooni_measurements` m USING (measurement_id)
-          WHERE s.test_name = 'whatsapp'
-            AND s.registration_server_status = 'blocked'
-            AND s.whatsapp_endpoints_status != 'blocked'
-            AND s.whatsapp_web_accessible IS NOT FALSE
-        )
         SELECT COUNT(*) AS n
-        FROM sole_driver sd
-        WHERE (
-          SELECT JSON_VALUE(elem, '$.failure')
-          FROM UNNEST(JSON_EXTRACT_ARRAY(sd.raw_test_keys, '$.requests')) AS elem
-          WHERE JSON_VALUE(elem, '$.request.url') = 'https://v.whatsapp.net/v2/register'
-          LIMIT 1
-        ) IS NULL
+        FROM `{PROJECT_ID}.stg.ooni_measurement_summary` s
+        JOIN `{PROJECT_ID}.int.ooni_measurement_verdicts` v USING (measurement_id)
+        WHERE s.test_name = 'whatsapp'
+          AND s.registration_server_status = 'blocked'
+          AND s.whatsapp_endpoints_status != 'blocked'
+          AND s.whatsapp_web_accessible IS NOT FALSE
+          AND s.whatsapp_registration_accessible IS NOT FALSE
     """
     n = next(client.query(query).result()).n
     assert n == 2, (
@@ -232,31 +254,26 @@ def test_live_reclassified_population_is_exactly_two():
 def test_live_reclassified_population_is_now_ok():
     """Structural, time-invariant guard for the fix's actual effect: any
     row where the http_request_failed shape was the ONLY signal (every
-    other condition clean) must now be OK, not ANOMALOUS."""
+    other condition clean) must now be OK, not ANOMALOUS.
+
+    TD-177 (2026-12-03): reads whatsapp_registration_accessible instead of
+    re-parsing raw_test_keys (about 30 GiB per run). The equivalence
+    argument is in test_live_reclassified_population_is_exactly_two's
+    docstring above. Same population, same assertion (no row of it is
+    anything but OK)."""
     from google.cloud import bigquery
 
     client = bigquery.Client(project=PROJECT_ID)
     query = f"""
-        WITH sole_driver AS (
-          SELECT s.measurement_id, m.raw_test_keys
-          FROM `{PROJECT_ID}.stg.ooni_measurement_summary` s
-          JOIN `{PROJECT_ID}.int.ooni_measurement_verdicts` v USING (measurement_id)
-          JOIN `{PROJECT_ID}.stg.ooni_measurements` m USING (measurement_id)
-          WHERE s.test_name = 'whatsapp'
-            AND s.registration_server_status = 'blocked'
-            AND s.whatsapp_endpoints_status != 'blocked'
-            AND s.whatsapp_web_accessible IS NOT FALSE
-        )
         SELECT COUNT(*) AS n
-        FROM sole_driver sd
-        JOIN `{PROJECT_ID}.int.ooni_measurement_verdicts` v ON v.measurement_id = sd.measurement_id
-        WHERE (
-          SELECT JSON_VALUE(elem, '$.failure')
-          FROM UNNEST(JSON_EXTRACT_ARRAY(sd.raw_test_keys, '$.requests')) AS elem
-          WHERE JSON_VALUE(elem, '$.request.url') = 'https://v.whatsapp.net/v2/register'
-          LIMIT 1
-        ) IS NULL
-        AND v.ooni_verdict != 'OK'
+        FROM `{PROJECT_ID}.stg.ooni_measurement_summary` s
+        JOIN `{PROJECT_ID}.int.ooni_measurement_verdicts` v USING (measurement_id)
+        WHERE s.test_name = 'whatsapp'
+          AND s.registration_server_status = 'blocked'
+          AND s.whatsapp_endpoints_status != 'blocked'
+          AND s.whatsapp_web_accessible IS NOT FALSE
+          AND s.whatsapp_registration_accessible IS NOT FALSE
+          AND v.ooni_verdict != 'OK'
     """
     n = next(client.query(query).result()).n
     assert n == 0, (

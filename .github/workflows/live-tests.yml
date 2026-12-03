@@ -1,0 +1,71 @@
+name: Live BigQuery Tests
+
+# TD-177: runs the tests gated behind RUN_BIGQUERY_TESTS=1 against live
+# BigQuery data. Manual dispatch only: there is no schedule and no push
+# trigger, because every run bills BigQuery.
+#
+# Estimated cost per run (dry-run figures, use_query_cache=False, priced
+# 2026-12-03). The figures for queries that filter on clustered columns
+# are upper bounds:
+#   include_expensive = false (default): 32 live queries, ~3.6 GiB
+#   include_expensive = true:            43 live queries, ~10.6 GiB
+# For comparison, the whole live suite billed 70.32 GiB on 2026-12-03,
+# before TD-177 moved two WhatsApp tests off raw_test_keys.
+#
+# Tests marked expensive_bigquery (registered in pyproject.toml) each cost
+# more than 0.25 GiB and have no result-neutral way to read less, mostly
+# because int.ooni_experiment_results is not partitioned. They run only
+# when include_expensive is true.
+
+"on":
+  workflow_dispatch:
+    inputs:
+      include_expensive:
+        description: "Also run tests marked expensive_bigquery (about 7 GiB more)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  GOOGLE_CLOUD_PROJECT: encoded-joy-485413-k5
+
+jobs:
+  live-tests:
+    name: Live BigQuery tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Authenticate to Google Cloud (WIF)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: 'projects/245097041714/locations/global/workloadIdentityPools/clio-dev/providers/github'
+          service_account: 'bruin-ci@encoded-joy-485413-k5.iam.gserviceaccount.com'
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: 3.12
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r Bruin/requirements.txt
+          pip install -r streamlit/requirements.txt
+          pip install pytest
+      - name: Run live tests
+        env:
+          RUN_BIGQUERY_TESTS: "1"
+          INCLUDE_EXPENSIVE: ${{ inputs.include_expensive }}
+        run: |
+          if [ "$INCLUDE_EXPENSIVE" = "true" ]; then
+            pytest -q -p no:cacheprovider -rs --junitxml=live-tests.xml
+          else
+            pytest -q -p no:cacheprovider -rs --junitxml=live-tests.xml -m "not expensive_bigquery"
+          fi
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: live-tests
+          path: live-tests.xml

@@ -62,6 +62,7 @@ def test_bogon_regex_excludes_signal_canary_hostname():
 
 
 @requires_bigquery
+@pytest.mark.expensive_bigquery
 def test_live_signal_canary_hostname_never_classifies_bogon():
     from google.cloud import bigquery
 
@@ -82,6 +83,7 @@ def test_live_signal_canary_hostname_never_classifies_bogon():
 
 
 @requires_bigquery
+@pytest.mark.expensive_bigquery
 def test_live_finance_bill_june_25_2024_dns_count_is_zero():
     from google.cloud import bigquery
 

@@ -31,7 +31,8 @@ An index of Architecture Decision Records. Individual ADRs live in `docs/02-arch
 | — | Staleness check compares `creation_time`, not `last_modified_time`, so metadata-only updates no longer count as rebuilds (TD-174; amends ADR-0005); grain-key checks on 16 of 19 unchecked assets (TD-171, partly done: two float checks removed after a Bruin rendering defect, three assets with no clear grain). See the 2026-12-03 narrative entry | TD-174 done; TD-171 open (working tree; committed by the maintainer) | 2026-12-03 |
 | — | Float custom checks on the TCP and TLS rule dims and composite-key checks on the two Google Transparency staging tables (TD-171 follow-up; `marts.fact_takedown_activity` has no key, an exact duplicate row); new `reporting.ooni_data_freshness` table (TD-172); `safe_materialize.py` dry-run failures name their reason (TD-173). No ADR; see the second 2026-12-03 narrative entry | TD-172 and TD-173 done; TD-171 open, 18 of 19 assets done (working tree; committed by the maintainer) | 2026-12-03 |
 | — | New `features.ooni_coverage_weekly` table, OONI measurement counts per country, test, ASN and ISO week with explicit zeros and no threshold (TD-175); independent recount check on `features.ooni_weekly_signals`' four count columns (TD-176). No ADR; see the third 2026-12-03 narrative entry | TD-175 and TD-176 done (working tree; committed by the maintainer) | 2026-12-03 |
-| — | Live BigQuery test run measured at 70.32 GiB, manual workflow not created (TD-177); table fingerprint script and `safe_materialize.py --fingerprint` (TD-178); workflow actions moved to Node 24 majors (TD-179); `CLAUDE.md`'s agreement-check rule narrowed to `OONI_VERDICT_LAYER_ASSETS`. No ADR; see the fourth 2026-12-03 narrative entry | TD-178 and TD-179 done; TD-177 open (working tree; committed by the maintainer) | 2026-12-03 |
+| — | Live BigQuery test run measured at 70.32 GiB, manual workflow not created (TD-177); table fingerprint script and `safe_materialize.py --fingerprint` (TD-178); workflow actions moved to Node 24 majors (TD-179); `CLAUDE.md`'s agreement-check rule narrowed to `OONI_VERDICT_LAYER_ASSETS`. No ADR; see the fourth 2026-12-03 narrative entry | TD-178 and TD-179 done; TD-177 left open here, resolved by the next row (working tree; committed by the maintainer) | 2026-12-03 |
+| — | Live BigQuery tests priced by dry run (70.79 GiB for 43 queries); two whatsapp tests moved from `raw_test_keys` to `stg.ooni_measurement_summary` (30.3 → 0.18 GiB each); 11 tests marked `expensive_bigquery`; manual `live-tests.yml` workflow, about 3.6 GiB per default run (TD-177). No ADR; see the fifth 2026-12-03 narrative entry | TD-177 done (working tree; committed by the maintainer) | 2026-12-03 |
 
 New ADRs are appended here as they are written, in numeric order. A superseded ADR's status is updated here and in the ADR itself; the ADR file is never edited to remove its original content.
 
@@ -737,3 +738,31 @@ The agreement check was not run. The new table is downstream of `int.ooni_measur
 **Agreement-check scope in `CLAUDE.md`.** The rule said the OONI agreement check was required after rematerializing the four verdict-layer assets "or anything downstream of them". Read literally, that included read-only leaves such as `features.ooni_coverage_weekly`, which recompute no verdict. The rule now names `OONI_VERDICT_LAYER_ASSETS` in `safe_materialize.py`, the set that already decides when the wrapper prints its agreement-check reminder. The constant holds the same four assets the old wording listed. A downstream asset that only reads verdicts does not trigger the check.
 
 No table was rebuilt in this session and the agreement check was not run.
+
+### 2026-12-03 — Live BigQuery tests made cheaper and priced; manual live-tests workflow (TD-177)
+
+**Pricing.** Each live test's query was priced with a dry run before anything ran for real. A pytest plugin, kept outside the repository, replaced `bigquery.Client.query` for one run: it forced `dry_run=True` and `use_query_cache=False` and never submitted a real job. That gave 43 queries, one per test, and 70.79 GiB in total, consistent with the 70.32 GiB billed by the earlier full run. Thirteen queries were over 0.25 GiB.
+
+**Two whatsapp tests.** `test_live_reclassified_population_is_exactly_two` and `test_live_reclassified_population_is_now_ok` now filter on `stg.ooni_measurement_summary.whatsapp_registration_accessible IS NOT FALSE`. They no longer join `stg.ooni_measurements` and re-parse `raw_test_keys`. Their estimates fell from 30.26 and 30.27 GiB to 0.18 and 0.18 GiB.
+- The column parses the same rows the same way: `LOGICAL_AND($.failure IS NULL)` over the `v2/register` entries of `$.requests[]`, NULL when none exists.
+- The old predicate, "the first entry's failure (`LIMIT 1`, no `ORDER BY`) IS NULL", is TRUE when no entry exists, so it maps to `IS NOT FALSE`. The two agree whenever a row has at most one such entry.
+- That no row has two or more is not verified, because checking it would read `raw_test_keys`.
+- The static test of the staging extraction now pins its whole normalized expression, not only the alias and the URL.
+- Both assertions are unchanged (`n == 2`, `n == 0`), and both pass live.
+
+**Eleven tests marked `expensive_bigquery`.** Ten read `int.ooni_experiment_results` and one joins `marts.fact_ooni_censorship_signals` with `int.ooni_zero_accuracy_measurements`. Together they come to 7.08 GiB.
+- None of those tables is partitioned or clustered.
+- Each query already reads only its filter and asserted columns.
+- No other asset holds the same rows at observation grain.
+
+The marker is registered in `pyproject.toml`. No `addopts` were added, so a bare local `RUN_BIGQUERY_TESTS=1 pytest` still runs them. The Finance Bill 2024 weekly golden for `int.ooni_experiment_results` is among them; its `int.ooni_measurement_verdicts` counterpart stays in the default selection.
+
+**Workflow.** `.github/workflows/live-tests.yml` runs only on `workflow_dispatch`, with a boolean input `include_expensive` (default false).
+- Authentication is the WIF step from `staleness-check.yml`; dependencies are installed as in `tests.yml`.
+- It runs `RUN_BIGQUERY_TESTS=1 pytest -q -p no:cacheprovider -rs --junitxml=live-tests.xml`, plus `-m "not expensive_bigquery"` unless the input is true.
+- It uploads the XML with `actions/upload-artifact@v7`, whose `action.yml` declares `node24`.
+- The header gives the dry-run estimates: about 3.6 GiB per default run and about 10.6 GiB with `include_expensive`.
+- `bruin-ci` holds `roles/bigquery.jobUser` and `roles/bigquery.dataEditor` at project level.
+- The workflow was not dispatched in this session.
+
+**Live runs in this session.** The two rewritten tests passed on their own; the 30 unchanged default-selection live tests passed as one selection, served from the query cache. The 11 expensive tests were not run. No asset SQL or table was changed.

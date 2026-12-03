@@ -130,6 +130,7 @@ def test_sql_does_not_resurrect_the_dead_blocked_arm():
 
 
 @requires_bigquery
+@pytest.mark.expensive_bigquery
 def test_live_genuine_success_now_classifies_ok():
     from google.cloud import bigquery
 
@@ -160,6 +161,7 @@ def test_live_genuine_success_now_classifies_ok():
 
 
 @requires_bigquery
+@pytest.mark.expensive_bigquery
 def test_live_genuine_block_still_classifies_blocked():
     """Fixture (b): proves the fix is provably narrow -- a real TLS reset,
     already classifying BLOCKED before this fix, classifies identically

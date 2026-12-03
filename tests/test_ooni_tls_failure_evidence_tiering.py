@@ -109,6 +109,7 @@ def test_sql_defaults_unmapped_failures_low_not_high():
 
 
 @requires_bigquery
+@pytest.mark.expensive_bigquery
 def test_live_connection_reset_confidence_raised_state_unchanged():
     from google.cloud import bigquery
 
@@ -138,6 +139,7 @@ def test_live_connection_reset_confidence_raised_state_unchanged():
 
 
 @requires_bigquery
+@pytest.mark.expensive_bigquery
 def test_live_generic_timeout_confidence_lowered_state_unchanged():
     from google.cloud import bigquery
 
@@ -168,6 +170,7 @@ def test_live_generic_timeout_confidence_lowered_state_unchanged():
 
 
 @requires_bigquery
+@pytest.mark.expensive_bigquery
 def test_live_eof_error_confidence_set_state_unchanged():
     from google.cloud import bigquery
 

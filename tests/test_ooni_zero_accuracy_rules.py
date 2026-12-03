@@ -234,6 +234,7 @@ def test_live_tls_blocked_counted():
 
 
 @requires_bigquery
+@pytest.mark.expensive_bigquery
 def test_live_flagged_observations_never_counted():
     n = _scalar(f"""
         SELECT COUNT(*) FROM `{PROJECT_ID}.marts.fact_ooni_censorship_signals` f

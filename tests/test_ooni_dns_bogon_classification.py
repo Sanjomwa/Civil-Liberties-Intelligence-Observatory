@@ -95,6 +95,7 @@ def test_features_layer_counts_both_bogon_forms():
 
 
 @requires_bigquery
+@pytest.mark.expensive_bigquery
 def test_live_probe_reported_bogons_classify_blocked():
     from google.cloud import bigquery
 

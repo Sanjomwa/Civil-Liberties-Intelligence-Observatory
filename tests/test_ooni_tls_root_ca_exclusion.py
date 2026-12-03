@@ -105,6 +105,7 @@ def test_sql_exposes_orthogonal_exclusion_reason_not_new_verdict():
 
 
 @requires_bigquery
+@pytest.mark.expensive_bigquery
 def test_live_june_25_2024_signal_tls_excluded_not_blocked():
     from google.cloud import bigquery
 

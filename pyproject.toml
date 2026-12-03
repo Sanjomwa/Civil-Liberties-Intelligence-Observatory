@@ -73,3 +73,6 @@ line_length = 100
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
+markers = [
+    "expensive_bigquery: live test priced above 0.25 GiB per run with no result-neutral way to read less (TD-177); excluded from the default live-tests workflow run",
+]
