@@ -15,8 +15,8 @@ from upstream state that no longer exists. Bruin's DAG guarantees ordering
 This script makes that state visible and CI-enforceable:
 
     For every dependency edge (A depends on B) where both A and B are
-    BigQuery table materializations, if B's last-modified time is newer
-    than A's, then A was built from a version of B that has since been
+    BigQuery table materializations, if B's build time is newer than
+    A's, then A was built from a version of B that has since been
     replaced -- A is stale relative to its own declared input.
 
 Deliberately-accepted gaps (e.g. the TD-54/TD-49 hold on cascading the
@@ -33,12 +33,26 @@ MECHANISM NOTES (verified 2026-07-05, see ADR-0005)
   checkout). It is an *internal* bruin command, so its output shape is
   validated defensively below and the script exits 2 with a clear message
   if a bruin upgrade ever changes it.
-- Last-modified timestamps come from each dataset's `__TABLES__` metatable
-  (`last_modified_time`, epoch millis). Two seemingly-nicer alternatives
+- Build times come from each dataset's `__TABLES__` metatable
+  (`creation_time`, epoch millis). Two seemingly-nicer alternatives
   were checked and do NOT work here: INFORMATION_SCHEMA.TABLES has no
   last-modified column at all, and the region-wide
   INFORMATION_SCHEMA.TABLE_STORAGE view is access-denied for this
   project's accounts.
+- Why creation_time, not last_modified_time (TD-174, 2026-12-03): a
+  metadata-only update -- `bruin run --only push-metadata`, the
+  pipeline's `metadata_push` setting, or safe_materialize.py's TD-165
+  expiry clearing -- bumps last_modified_time without changing any data.
+  On an upstream that produced false violations (the 2026-12-03 failure,
+  11 edges, after column descriptions were pushed on 2026-12-02); on a
+  downstream it could hide a real one. A `create+replace` rebuild is a
+  CREATE TABLE AS SELECT that resets creation_time, and a metadata update
+  does not touch it, so creation_time is the time the data was built.
+  VALIDITY CONDITION: this holds only because every monitored asset uses
+  `strategy: create+replace` (41 of 41 on 2026-12-03). An incremental,
+  merge or append asset keeps its original creation_time across data
+  writes and would silently look older than it is; revisit this signal
+  before adding one.
 - Only assets with type=bq.sql and materialization.type=table are
   monitored. Python assets are skipped because their declared names do not
   reliably map to BigQuery tables (e.g. load.ooni_to_gcs writes to GCS;
@@ -51,7 +65,9 @@ MECHANISM NOTES (verified 2026-07-05, see ADR-0005)
   upstream changed. Caveat: rerunning an upstream with byte-identical
   output still bumps its timestamp and will flag downstreams -- that is
   accepted (the check cannot cheaply prove output equality; rematerialize
-  the downstream or allowlist with a TD reference).
+  the downstream or allowlist with a TD reference). Within one run each
+  table's creation_time falls inside its own CTAS job, so a downstream
+  created after its upstream's job finished is correctly ordered.
 
 EXIT CODES
 ----------
@@ -151,12 +167,16 @@ def monitored_assets(assets: list[dict]) -> tuple[dict[str, dict], list[tuple[st
     return monitored, skipped
 
 
-def fetch_last_modified(client: bigquery.Client, project_id: str,
-                        datasets: list[str]) -> dict[str, int]:
-    """Return {dataset.table: last_modified_epoch_millis} for every table in
-    the given datasets, via each dataset's __TABLES__ metatable."""
+def fetch_build_times(client: bigquery.Client, project_id: str,
+                      datasets: list[str]) -> dict[str, int]:
+    """Return {dataset.table: creation_epoch_millis} for every table in the
+    given datasets, via each dataset's __TABLES__ metatable.
+
+    creation_time, not last_modified_time: see the TD-174 note in the module
+    docstring. A metadata-only update bumps last_modified_time without a
+    rebuild; a create+replace rebuild resets creation_time."""
     union = "\nUNION ALL\n".join(
-        f"SELECT '{ds}' AS ds, table_id, last_modified_time "
+        f"SELECT '{ds}' AS ds, table_id, creation_time "
         f"FROM `{project_id}.{ds}.__TABLES__`"
         for ds in datasets
     )
@@ -165,7 +185,7 @@ def fetch_last_modified(client: bigquery.Client, project_id: str,
     except Exception as exc:  # operational, not a staleness finding
         log.error("BigQuery __TABLES__ metadata query failed: %s", exc)
         sys.exit(EXIT_OPERATIONAL)
-    return {f"{r.ds}.{r.table_id}": int(r.last_modified_time) for r in rows}
+    return {f"{r.ds}.{r.table_id}": int(r.creation_time) for r in rows}
 
 
 def load_allowlist(path: Path) -> dict[tuple[str, str], dict]:
@@ -191,6 +211,51 @@ def load_allowlist(path: Path) -> dict[tuple[str, str], dict]:
 def fmt_ts(ms: int) -> str:
     return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).strftime(
         "%Y-%m-%d %H:%M UTC")
+
+
+def evaluate_edges(
+    monitored: dict[str, dict],
+    build_times: dict[str, int],
+    allowlist: dict[tuple[str, str], dict],
+) -> tuple[int, int, list[str], set[tuple[str, str]]]:
+    """Compare build times across every monitored table-to-table edge.
+
+    Returns (checked_edges, skipped_edges, new_violations, allowlisted_hits).
+    """
+    checked_edges = 0
+    skipped_edges = 0
+    new_violations: list[str] = []
+    allowlisted_hits: set[tuple[str, str]] = set()
+
+    for name, asset in sorted(monitored.items()):
+        for up in asset.get("upstreams") or []:
+            if up.get("type") != "asset":
+                skipped_edges += 1
+                continue
+            up_name = up.get("value")
+            if (up_name not in monitored or name not in build_times
+                    or up_name not in build_times):
+                skipped_edges += 1
+                continue
+            checked_edges += 1
+            ts_down, ts_up = build_times[name], build_times[up_name]
+            if ts_up <= ts_down:
+                continue
+            days = (ts_up - ts_down) / 86_400_000
+            detail = (
+                f"{name} (built {fmt_ts(ts_down)}) is stale relative to "
+                f"{up_name} (rebuilt {fmt_ts(ts_up)}, {days:.1f} days newer)"
+            )
+            entry = allowlist.get((name, up_name))
+            if entry:
+                allowlisted_hits.add((name, up_name))
+                log.info("ALLOWLISTED [%s] %s -- %s",
+                         entry["td_ref"], detail, entry["reason"])
+            else:
+                new_violations.append(detail)
+                log.error("NEW STALENESS: %s", detail)
+
+    return checked_edges, skipped_edges, new_violations, allowlisted_hits
 
 
 def main() -> int:
@@ -222,47 +287,17 @@ def main() -> int:
 
     datasets = sorted({n.split(".")[0] for n in monitored})
     client = bigquery.Client(project=args.project_id)
-    last_modified = fetch_last_modified(client, args.project_id, datasets)
+    build_times = fetch_build_times(client, args.project_id, datasets)
 
     # A monitored asset whose table does not exist is reported but does not
     # fail the check (it may be brand-new and legitimately not yet run);
     # its edges cannot be evaluated either way.
-    missing = sorted(n for n in monitored if n not in last_modified)
+    missing = sorted(n for n in monitored if n not in build_times)
     for name in missing:
         log.warning("monitored asset has no live table: %s", name)
 
-    checked_edges = 0
-    skipped_edges = 0
-    new_violations: list[str] = []
-    allowlisted_hits: set[tuple[str, str]] = set()
-
-    for name, asset in sorted(monitored.items()):
-        for up in asset.get("upstreams") or []:
-            if up.get("type") != "asset":
-                skipped_edges += 1
-                continue
-            up_name = up.get("value")
-            if (up_name not in monitored or name not in last_modified
-                    or up_name not in last_modified):
-                skipped_edges += 1
-                continue
-            checked_edges += 1
-            ts_down, ts_up = last_modified[name], last_modified[up_name]
-            if ts_up <= ts_down:
-                continue
-            days = (ts_up - ts_down) / 86_400_000
-            detail = (
-                f"{name} (built {fmt_ts(ts_down)}) is stale relative to "
-                f"{up_name} (modified {fmt_ts(ts_up)}, {days:.1f} days newer)"
-            )
-            entry = allowlist.get((name, up_name))
-            if entry:
-                allowlisted_hits.add((name, up_name))
-                log.info("ALLOWLISTED [%s] %s -- %s",
-                         entry["td_ref"], detail, entry["reason"])
-            else:
-                new_violations.append(detail)
-                log.error("NEW STALENESS: %s", detail)
+    checked_edges, skipped_edges, new_violations, allowlisted_hits = (
+        evaluate_edges(monitored, build_times, allowlist))
 
     # Allowlist hygiene: entries that no longer match any live violation
     # should be pruned once their TD item resolves, not accumulate forever.
