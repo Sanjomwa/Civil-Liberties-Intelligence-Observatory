@@ -140,7 +140,7 @@ def test_guard_failure_sets_non_zero_exit(monkeypatch, tmp_path):
 
 
 def test_bigquery_connection_names_reads_names_only(tmp_path):
-    pytest.importorskip("yaml")  # not in CI's requirements; imported lazily
+    pytest.importorskip("yaml")  # pinned in the Tests and Live workflows; imported lazily
     cfg = tmp_path / ".bruin.yml"
     cfg.write_text(
         "environments:\n"

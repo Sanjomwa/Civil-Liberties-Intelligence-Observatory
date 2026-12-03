@@ -34,6 +34,7 @@ An index of Architecture Decision Records. Individual ADRs live in `docs/02-arch
 | — | Live BigQuery test run measured at 70.32 GiB, manual workflow not created (TD-177); table fingerprint script and `safe_materialize.py --fingerprint` (TD-178); workflow actions moved to Node 24 majors (TD-179); `CLAUDE.md`'s agreement-check rule narrowed to `OONI_VERDICT_LAYER_ASSETS`. No ADR; see the fourth 2026-12-03 narrative entry | TD-178 and TD-179 done; TD-177 left open here, resolved by the next row (working tree; committed by the maintainer) | 2026-12-03 |
 | — | Live BigQuery tests priced by dry run (70.79 GiB for 43 queries); two whatsapp tests moved from `raw_test_keys` to `stg.ooni_measurement_summary` (30.3 → 0.18 GiB each); 11 tests marked `expensive_bigquery`; manual `live-tests.yml` workflow, about 3.6 GiB per default run (TD-177). No ADR; see the fifth 2026-12-03 narrative entry | TD-177 done (working tree; committed by the maintainer) | 2026-12-03 |
 | — | Generated OONI check-coverage page `docs/02-architecture/ooni-check-coverage.md`, its CSV and a one-page figure, built by `render_coverage.py` from asset headers and tests; `tests/test_check_coverage_page.py` fails when the page is out of date; PyYAML pinned in the Tests and Live BigQuery Tests workflows. No ADR; see the sixth 2026-12-03 narrative entry | Done (working tree; committed by the maintainer) | 2026-12-03 |
+| — | Check-coverage follow-ups: expiry-guard test comment corrected (PyYAML is pinned in CI); `CLAUDE.md` now requires regenerating the check-coverage page with any change to asset headers, assets or tests that name asset tables. No ADR; see the seventh 2026-12-03 narrative entry | Done (working tree; committed by the maintainer) | 2026-12-03 |
 
 New ADRs are appended here as they are written, in numeric order. A superseded ADR's status is updated here and in the ADR itself; the ADR file is never edited to remove its original content.
 
@@ -781,3 +782,7 @@ The marker is registered in `pyproject.toml`. No `addopts` were added, so a bare
 **PyYAML in CI.** `tests.yml` and `live-tests.yml` now install `pyyaml==6.0.3`. Both the new test and `tests/test_safe_materialize_expiry_guard.py` import it; without it they skip.
 
 **Figure.** `render_coverage.py --figure` writes `figure.pdf` and `figure.png` next to the CSV. It needs Playwright and Chromium, which are not project dependencies. The figure carries the date and commit it was made from (here 3 December 2026, commit `40fcd03`, HEAD when the figure was generated), so it is a dated snapshot and is not compared by `--check` or the test.
+
+### 2026-12-03 — Check-coverage follow-ups
+
+Two small follow-ups to the check-coverage page. The comment in `tests/test_safe_materialize_expiry_guard.py` now says PyYAML is pinned in the Tests and Live workflows, rather than that it is missing from CI's requirements. `CLAUDE.md` now requires that any change to an asset's `@bruin` header, any added or removed asset, and any test that names an asset table regenerates the check-coverage page and its CSV in the same change, because `tests/test_check_coverage_page.py` fails in CI otherwise.
