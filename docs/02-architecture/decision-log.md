@@ -33,6 +33,7 @@ An index of Architecture Decision Records. Individual ADRs live in `docs/02-arch
 | — | New `features.ooni_coverage_weekly` table, OONI measurement counts per country, test, ASN and ISO week with explicit zeros and no threshold (TD-175); independent recount check on `features.ooni_weekly_signals`' four count columns (TD-176). No ADR; see the third 2026-12-03 narrative entry | TD-175 and TD-176 done (working tree; committed by the maintainer) | 2026-12-03 |
 | — | Live BigQuery test run measured at 70.32 GiB, manual workflow not created (TD-177); table fingerprint script and `safe_materialize.py --fingerprint` (TD-178); workflow actions moved to Node 24 majors (TD-179); `CLAUDE.md`'s agreement-check rule narrowed to `OONI_VERDICT_LAYER_ASSETS`. No ADR; see the fourth 2026-12-03 narrative entry | TD-178 and TD-179 done; TD-177 left open here, resolved by the next row (working tree; committed by the maintainer) | 2026-12-03 |
 | — | Live BigQuery tests priced by dry run (70.79 GiB for 43 queries); two whatsapp tests moved from `raw_test_keys` to `stg.ooni_measurement_summary` (30.3 → 0.18 GiB each); 11 tests marked `expensive_bigquery`; manual `live-tests.yml` workflow, about 3.6 GiB per default run (TD-177). No ADR; see the fifth 2026-12-03 narrative entry | TD-177 done (working tree; committed by the maintainer) | 2026-12-03 |
+| — | Generated OONI check-coverage page `docs/02-architecture/ooni-check-coverage.md`, its CSV and a one-page figure, built by `render_coverage.py` from asset headers and tests; `tests/test_check_coverage_page.py` fails when the page is out of date; PyYAML pinned in the Tests and Live BigQuery Tests workflows. No ADR; see the sixth 2026-12-03 narrative entry | Done (working tree; committed by the maintainer) | 2026-12-03 |
 
 New ADRs are appended here as they are written, in numeric order. A superseded ADR's status is updated here and in the ADR itself; the ADR file is never edited to remove its original content.
 
@@ -766,3 +767,17 @@ The marker is registered in `pyproject.toml`. No `addopts` were added, so a bare
 - The workflow was not dispatched in this session.
 
 **Live runs in this session.** The two rewritten tests passed on their own; the 30 unchanged default-selection live tests passed as one selection, served from the query cache. The 11 expensive tests were not run. No asset SQL or table was changed.
+
+### 2026-12-03 — Generated OONI check-coverage page and figure
+
+**The page.** `docs/02-architecture/ooni-check-coverage.md` shows, for each OONI asset and each of six data-quality dimensions (completeness, uniqueness, validity, accuracy, consistency, timeliness), the strongest kind of check that exists: automatic, by hand, recorded with no threshold, or none. It reports check coverage, not data quality, and says nothing about whether any check passes. The grid is also written as `docs/02-architecture/ooni-check-coverage/check_grid.csv`.
+
+**How it is built.** `Bruin/scripts/check_coverage/build_check_grid.py` reads the `@bruin` header of every asset under `Bruin/assets/` and the offline tests under `tests/`; `Bruin/scripts/check_coverage/render_coverage.py` writes the page and the CSV from that grid, and `--check` exits 1 when either is out of date. No BigQuery query is involved. The Google, Lumen and takedown assets, helper UDFs and the two validation assets are out of scope. Only `.sql`, `.py` and `.yml` files under `Bruin/assets/` are read; other files, such as bytecode, are skipped.
+
+**Freshness test.** `tests/test_check_coverage_page.py` fails when the page or the CSV differs from what the scripts would generate now. It also checks that every cell has a known level, that the assets named in the scripts' agreement-check and live-test sets exist, and that the agreement-check set equals `OONI_VERDICT_LAYER_ASSETS` in `safe_materialize.py`.
+
+**Summary at generation.** 33 of 40 tables, views and lookup lists have automatic checks in at least three dimensions. Accuracy: 1 automatic, 10 by hand. Timeliness: 1 recorded, 0 checked automatically. 40 tables, views and lookup lists are inventoried, plus 2 fetch scripts.
+
+**PyYAML in CI.** `tests.yml` and `live-tests.yml` now install `pyyaml==6.0.3`. Both the new test and `tests/test_safe_materialize_expiry_guard.py` import it; without it they skip.
+
+**Figure.** `render_coverage.py --figure` writes `figure.pdf` and `figure.png` next to the CSV. It needs Playwright and Chromium, which are not project dependencies. The figure carries the date and commit it was made from (here 3 December 2026, commit `40fcd03`, HEAD when the figure was generated), so it is a dated snapshot and is not compared by `--check` or the test.

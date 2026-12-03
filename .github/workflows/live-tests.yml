@@ -53,6 +53,7 @@ jobs:
           pip install -r Bruin/requirements.txt
           pip install -r streamlit/requirements.txt
           pip install pytest
+          pip install pyyaml==6.0.3
       - name: Run live tests
         env:
           RUN_BIGQUERY_TESTS: "1"

@@ -560,6 +560,8 @@ These states are analytical indicators, not causal findings.
 
 The repository includes Bruin validation assets, Streamlit dataframe contracts, and pytest-based contract checks.
 
+- **Data-quality check coverage:** which checks exist for each OONI table, by dimension (check coverage, not a quality grade): [docs/02-architecture/ooni-check-coverage.md](docs/02-architecture/ooni-check-coverage.md)
+
 Bruin validation assets:
 
 - `features.validate_protocol_daily_signals`
