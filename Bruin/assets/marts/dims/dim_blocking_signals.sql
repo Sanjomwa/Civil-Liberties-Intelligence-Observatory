@@ -20,6 +20,14 @@ description: |
 materialization:
   type: table
   strategy: create+replace
+
+columns:
+  - name: signal_type
+    type: string
+    description: Blocking-signal taxonomy code (e.g. NETWORK_BLOCK, DNS_INCONSISTENCY, NO_SIGNAL). One row per code (the grain).
+    checks:
+      - name: not_null
+      - name: unique
 @bruin */
 
 SELECT * FROM UNNEST([

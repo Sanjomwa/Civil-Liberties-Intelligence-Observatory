@@ -21,6 +21,14 @@ description: |
 materialization:
   type: table
   strategy: create+replace
+
+columns:
+  - name: quality_level
+    type: string
+    description: Measurement quality tier name (COMPLETE, PARTIAL, DEGRADED, NOISY, INCOMPLETE, FAILED). One row per tier (the grain).
+    checks:
+      - name: not_null
+      - name: unique
 @bruin */
 
 SELECT * FROM UNNEST([

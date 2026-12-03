@@ -49,6 +49,23 @@ description: |
 materialization:
   type: table
   strategy: create+replace
+
+columns:
+  - name: tcp_failure
+    type: string
+    description: Exact OONI TCP connect failure string, joined on by int.ooni_experiment_results. One row per string (the grain).
+    checks:
+      - name: not_null
+      - name: unique
+  - name: result_state
+    type: string
+    description: Result state assigned to this failure string, DOWN or UNKNOWN (the values the rows below produce).
+    checks:
+      - name: accepted_values
+        value: [DOWN, UNKNOWN]
+  - name: confidence_score
+    type: float
+    description: Confidence score assigned to this failure string; 0.45 on every row, the pre-TD-80 flat value.
 @bruin */
 
 SELECT * FROM UNNEST([

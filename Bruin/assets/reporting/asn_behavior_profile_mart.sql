@@ -23,6 +23,9 @@ columns:
   - name: asn
     type: string
     description: Autonomous system number as text, or 'unknown'. The table's grain is one row per ASN for the configured country, over the full history in features.protocol_daily_signals (a lifetime snapshot, not a time series).
+    checks:
+      - name: not_null
+      - name: unique
   - name: observation_days
     type: integer
     description: Distinct measurement dates with any observation on this ASN.

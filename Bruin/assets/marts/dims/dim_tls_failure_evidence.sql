@@ -49,6 +49,23 @@ description: |
 materialization:
   type: table
   strategy: create+replace
+
+columns:
+  - name: tls_failure
+    type: string
+    description: Exact OONI TLS handshake failure string, joined on by int.ooni_experiment_results. One row per string (the grain).
+    checks:
+      - name: not_null
+      - name: unique
+  - name: tier
+    type: string
+    description: Evidence tier for this failure string (ACTIVE_RESET, TIMEOUT_ATTENUATED, AMBIGUOUS_FAILURE, CERT_UNCORROBORATED).
+    checks:
+      - name: accepted_values
+        value: [ACTIVE_RESET, TIMEOUT_ATTENUATED, AMBIGUOUS_FAILURE, CERT_UNCORROBORATED]
+  - name: standalone_confidence
+    type: float
+    description: Confidence score used when no corroborating signal is available (0.60, 0.40, 0.50 or 0.45, by tier).
 @bruin */
 
 SELECT * FROM UNNEST([

@@ -22,6 +22,26 @@ depends:
 materialization:
   type: table
   strategy: create+replace
+
+columns:
+  - name: source
+    type: string
+    description: Takedown data source (google or lumen). Part of the grain (source, measurement_date).
+    checks:
+      - name: not_null
+  - name: measurement_date
+    type: date
+    description: Calendar date of the takedown activity. Part of the grain.
+    checks:
+      - name: not_null
+
+custom_checks:
+  - name: one_row_per_source_and_date
+    description: TD-171. The documented grain (source, measurement_date) is unique. Must stay 0.
+    query: |
+      SELECT COUNT(*) - COUNT(DISTINCT TO_JSON_STRING(STRUCT(source, measurement_date)))
+      FROM `{{ var.project_id }}.marts.fact_takedown_pressure_daily`
+    value: 0
 @bruin */
 
 WITH daily AS (

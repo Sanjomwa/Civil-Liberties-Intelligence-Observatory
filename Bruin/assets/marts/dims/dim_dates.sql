@@ -14,6 +14,14 @@ owner: civil-liberties-pipeline
 materialization:
   type: table
   strategy: create+replace
+
+columns:
+  - name: date_key
+    type: date
+    description: Calendar date, every day from 2023-06-01 to 2025-06-30. One row per date (the grain).
+    checks:
+      - name: not_null
+      - name: unique
 @bruin */
 
 WITH date_spine AS (

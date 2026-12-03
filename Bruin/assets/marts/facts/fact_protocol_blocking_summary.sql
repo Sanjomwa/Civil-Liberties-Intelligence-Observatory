@@ -20,6 +20,36 @@ depends:
 materialization:
   type: table
   strategy: create+replace
+
+columns:
+  - name: month_date
+    type: date
+    description: First day of the measurement month. Part of the grain (month_date, country, test_name, protocol); year, month and year_month are derived from it.
+    checks:
+      - name: not_null
+  - name: country
+    type: string
+    description: Probe country code as carried from marts.fact_ooni_censorship_signals. Part of the grain.
+    checks:
+      - name: not_null
+  - name: test_name
+    type: string
+    description: OONI test name. Part of the grain.
+    checks:
+      - name: not_null
+  - name: protocol
+    type: string
+    description: Protocol layer of the experiment result. Part of the grain.
+    checks:
+      - name: not_null
+
+custom_checks:
+  - name: one_row_per_month_country_test_protocol
+    description: TD-171. The GROUP BY grain (month_date, country, test_name, protocol) is unique. Must stay 0.
+    query: |
+      SELECT COUNT(*) - COUNT(DISTINCT TO_JSON_STRING(STRUCT(month_date, country, test_name, protocol)))
+      FROM `{{ var.project_id }}.marts.fact_protocol_blocking_summary`
+    value: 0
 @bruin */
 
 WITH base AS (

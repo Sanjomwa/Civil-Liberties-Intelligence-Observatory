@@ -54,6 +54,26 @@ depends:
 materialization:
   type: table
   strategy: create+replace
+
+columns:
+  - name: date_key
+    type: date
+    description: Calendar date, from marts.dim_dates. Part of the grain (date_key, protocol).
+    checks:
+      - name: not_null
+  - name: protocol
+    type: string
+    description: Protocol layer, from features.protocol_daily_signals. Part of the grain.
+    checks:
+      - name: not_null
+
+custom_checks:
+  - name: one_row_per_date_and_protocol
+    description: TD-171. The documented grain (date_key, protocol) is unique. Must stay 0.
+    query: |
+      SELECT COUNT(*) - COUNT(DISTINCT TO_JSON_STRING(STRUCT(date_key, protocol)))
+      FROM `{{ var.project_id }}.reporting.mart_protocol_interference_trends`
+    value: 0
 @bruin */
 
 WITH rollup_thresholds AS (

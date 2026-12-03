@@ -21,6 +21,14 @@ description: |
 materialization:
   type: table
   strategy: create+replace
+
+columns:
+  - name: confidence_level
+    type: string
+    description: Confidence tier name (NONE, LOW, MEDIUM, HIGH). One row per tier (the grain).
+    checks:
+      - name: not_null
+      - name: unique
 @bruin */
 
 SELECT * FROM UNNEST([

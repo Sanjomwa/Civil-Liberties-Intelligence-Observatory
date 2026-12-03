@@ -13,6 +13,14 @@ depends:
 materialization:
   type: table
   strategy: create+replace
+
+columns:
+  - name: measurement_date
+    type: date
+    description: Calendar date the Lumen requests were submitted (GROUP BY key). One row per date with at least one request (the grain).
+    checks:
+      - name: not_null
+      - name: unique
 @bruin */
 
 WITH daily AS (

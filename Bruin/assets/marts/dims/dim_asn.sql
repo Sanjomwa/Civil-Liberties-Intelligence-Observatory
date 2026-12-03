@@ -26,6 +26,14 @@ depends:
 materialization:
   type: table
   strategy: create+replace
+
+columns:
+  - name: asn
+    type: string
+    description: Autonomous system number as text, 'AS' followed by the number, from each distinct probe_asn in stg.ooni_measurements. One row per ASN (the grain).
+    checks:
+      - name: not_null
+      - name: unique
 @bruin */
 
 WITH base AS (

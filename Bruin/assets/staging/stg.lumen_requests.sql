@@ -21,6 +21,14 @@ depends:
 materialization:
   type: table
   strategy: create+replace
+
+columns:
+  - name: request_id
+    type: string
+    description: Lumen request identifier, passed through from the source rows (synthetic today, TD-01). One row per request (the grain).
+    checks:
+      - name: not_null
+      - name: unique
 @bruin */
 
 WITH base AS (

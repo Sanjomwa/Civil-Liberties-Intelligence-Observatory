@@ -23,6 +23,14 @@ materialization:
   type: table
   strategy: create+replace
 
+columns:
+  - name: raw_country
+    type: string
+    description: Country value exactly as it appears in a source table (UNION DISTINCT over stg.lumen_requests, int.ooni_experiment_results, stg.google_transparency_requests and stg.google_transparency_detailed). One row per distinct value (the grain); several values can map to the same country_key.
+    checks:
+      - name: not_null
+      - name: unique
+
 depends:
   - stg.lumen_requests
   - int.ooni_experiment_results

@@ -98,6 +98,31 @@ description: |
 materialization:
   type: table
   strategy: create+replace
+
+columns:
+  - name: test_name
+    type: string
+    description: OONI test name. With test_version, forms the grain (one row per test_name, test_version); test_version strings collide across tests, so neither column is a key alone.
+    checks:
+      - name: not_null
+  - name: test_version
+    type: string
+    description: OONI nettest version string, as reported in the measurement. Part of the grain.
+    checks:
+      - name: not_null
+  - name: is_known_bad_version
+    type: boolean
+    description: TRUE where a sourced OONI rule discards every measurement of this version (only signal 0.2.0 today); FALSE otherwise, which means no such rule was found, not that the version was verified clean.
+    checks:
+      - name: not_null
+
+custom_checks:
+  - name: one_row_per_test_name_and_test_version
+    description: TD-171. The grain (test_name, test_version) is unique. Must stay 0.
+    query: |
+      SELECT COUNT(*) - COUNT(DISTINCT TO_JSON_STRING(STRUCT(test_name, test_version)))
+      FROM `{{ var.project_id }}.marts.dim_ooni_probe_version_accuracy`
+    value: 0
 @bruin */
 
 SELECT * FROM UNNEST([

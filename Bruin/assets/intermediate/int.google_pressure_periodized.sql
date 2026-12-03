@@ -19,6 +19,14 @@ depends:
 materialization:
   type: table
   strategy: create+replace
+
+columns:
+  - name: measurement_date
+    type: date
+    description: Calendar date from marts.dim_dates; each half-year period's values are repeated on every day of the period. One row per date (the grain).
+    checks:
+      - name: not_null
+      - name: unique
 @bruin */
 
 WITH calendar_bounds AS (
