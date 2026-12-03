@@ -78,6 +78,11 @@ USAGE
     # see the blast radius and cost estimate, run nothing
     python Bruin/scripts/safe_run/safe_materialize.py --dry-run <asset>
 
+    # also fingerprint every cascade table before and after (TD-178; off by
+    # default, informational, never changes the exit code; prints its own
+    # dry-run cost first -- it reads every fingerprinted column twice)
+    python Bruin/scripts/safe_run/safe_materialize.py --fingerprint <asset>
+
     # pass flags through to bruin (everything after -- is forwarded)
     python Bruin/scripts/safe_run/safe_materialize.py <asset> -- --var country="Kenya"
 """
@@ -548,6 +553,57 @@ def run_expiry_guard(assets: list[dict], scope: set[str], dry_run: bool,
     return ok
 
 
+def fingerprint_targets(assets: list[dict], scope: set[str]) -> list[str]:
+    """Tables in the cascade that --fingerprint snapshots: bq.sql assets
+    materialized as tables, and bq.seed assets."""
+    return sorted(
+        a["name"] for a in assets
+        if a["name"] in scope and (
+            a.get("type") == "bq.seed"
+            or (a.get("type") == "bq.sql"
+                and (a.get("materialization") or {}).get("type") == "table")))
+
+
+def fingerprint_snapshot(tables: list[str], label: str, client=None,
+                         estimate_only: bool = False) -> dict | None:
+    """--fingerprint hook (TD-178): print the dry-run cost, then snapshot
+    (unless estimate_only). Never raises; returns None if no snapshot."""
+    try:
+        sys.path.insert(0, str(SCRIPT_DIR.parent / "fingerprint"))
+        import fingerprint_tables as ft
+
+        client = client or ft.make_client()
+        exclude = set(ft.DEFAULT_EXCLUDED_COLUMNS)
+        plans = ft.plan(client, tables, exclude)
+        est = sum(max(ft.dry_run_bytes(client, p["sql"]), MIN_BILLED_BYTES_PER_TABLE)
+                  for p in plans.values() if "sql" in p)
+        log.info("fingerprint (%s): %d table(s), dry-run estimate %s billed per snapshot "
+                 "(before + after = twice that)", label, len(tables), fmt_bytes(est))
+        if estimate_only:
+            return None
+        return ft.snapshot(client, tables, exclude, plans=plans)
+    except Exception as exc:
+        log.warning("fingerprint (%s) failed: %s", label, exc)
+        return None
+
+
+def fingerprint_report(before: dict | None, after: dict | None) -> None:
+    """Print the before/after compare. Informational only: never raises,
+    never changes the exit code."""
+    if before is None or after is None:
+        log.warning("fingerprint: no compare (a snapshot is missing)")
+        return
+    try:
+        sys.path.insert(0, str(SCRIPT_DIR.parent / "fingerprint"))
+        import fingerprint_tables as ft
+
+        code, lines = ft.compare(before, after)
+        log.info("fingerprint compare (before -> after), compare exit %d:\n%s",
+                 code, "\n".join(lines))
+    except Exception as exc:
+        log.warning("fingerprint compare failed: %s", exc)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Cascade-safe materialization wrapper (ADR-0012): always "
@@ -563,6 +619,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--allow-contract-bound", action="store_true",
                         help="proceed even though a contract-bound asset is in "
                              "the cascade (see CONTRACT_BOUND_ASSETS)")
+    parser.add_argument("--fingerprint", action="store_true",
+                        help="snapshot every table in the cascade before and after "
+                             "the run and print the compare (TD-178). Off by default. "
+                             "Costs a full read of every fingerprinted column, twice: "
+                             "a cascade that includes stg.ooni_measurements bills over "
+                             "100 GiB. The dry-run estimate is printed first; with "
+                             "--dry-run only the estimate is printed.")
     # argparse cannot host two greedy positional lists, so the bruin
     # passthrough is split off manually on the first bare "--".
     argv = sys.argv[1:]
@@ -609,10 +672,16 @@ def main() -> int:
     check_contract_bound(scope, args.allow_contract_bound)
     check_ooni_verdict_reminder(scope)
 
+    fp_tables = fingerprint_targets(assets, scope) if args.fingerprint else []
+
     if args.dry_run:
         guard_ok = run_expiry_guard(assets, scope, dry_run=True)
+        if fp_tables:
+            fingerprint_snapshot(fp_tables, "estimate only", estimate_only=True)
         log.info("--dry-run: nothing was executed.")
         return EXIT_OK if guard_ok else EXIT_EXPIRY_GUARD_FAILED
+
+    fp_before = fingerprint_snapshot(fp_tables, "before") if fp_tables else None
 
     failed = []
     for root in roots:
@@ -635,6 +704,9 @@ def main() -> int:
     guard_ok = run_expiry_guard(assets, scope, dry_run=False)
 
     staleness_rc = run_staleness_check()
+
+    if fp_tables:  # informational only: never changes the exit code
+        fingerprint_report(fp_before, fingerprint_snapshot(fp_tables, "after"))
 
     if failed:
         log.error("RESULT: cascade INCOMPLETE (bruin failed on %s); "
