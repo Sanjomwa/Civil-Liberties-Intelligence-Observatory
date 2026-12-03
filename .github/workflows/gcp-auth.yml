@@ -15,9 +15,9 @@ jobs:
     name: Verify Workload Identity Federation auth
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: 'projects/245097041714/locations/global/workloadIdentityPools/clio-dev/providers/github'
           service_account: 'bruin-ci@encoded-joy-485413-k5.iam.gserviceaccount.com'
