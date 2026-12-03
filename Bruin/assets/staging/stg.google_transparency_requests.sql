@@ -14,6 +14,36 @@ depends:
 materialization:
   type: table
   strategy: create+replace
+
+columns:
+  - name: time_period
+    type: string
+    description: Reporting period label as published by Google (e.g. "January - June 2024"). Part of the grain (time_period, requestor, product, reason).
+    checks:
+      - name: not_null
+  - name: requestor
+    type: string
+    description: Requestor category Google reports. Part of the grain (time_period, requestor, product, reason).
+    checks:
+      - name: not_null
+  - name: product
+    type: string
+    description: Google product the removal requests concern. Part of the grain (time_period, requestor, product, reason).
+    checks:
+      - name: not_null
+  - name: reason
+    type: string
+    description: Reason category Google assigns to the requests. Part of the grain (time_period, requestor, product, reason).
+    checks:
+      - name: not_null
+
+custom_checks:
+  - name: one_row_per_period_requestor_product_reason
+    description: TD-171. The grain (time_period, requestor, product, reason) is unique, proven on live data 2026-12-03 (85 rows, 85 distinct keys; no three-column subset is unique). Must stay 0.
+    query: |
+      SELECT COUNT(*) - COUNT(DISTINCT TO_JSON_STRING(STRUCT(time_period, requestor, product, reason)))
+      FROM `{{ var.project_id }}.stg.google_transparency_requests`
+    value: 0
 @bruin */
 
 WITH base AS (

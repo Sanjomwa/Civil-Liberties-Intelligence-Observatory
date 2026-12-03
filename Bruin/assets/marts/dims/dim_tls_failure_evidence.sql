@@ -66,6 +66,14 @@ columns:
   - name: standalone_confidence
     type: float
     description: Confidence score used when no corroborating signal is available (0.60, 0.40, 0.50 or 0.45, by tier).
+
+custom_checks:
+  - name: standalone_confidence_matches_sql_literals
+    description: TD-171. standalone_confidence is non-null and one of the SQL literals below (0.60, 0.40, 0.50, 0.45). A custom check because Bruin v0.11.664 renders a float accepted_values list as the integer string "0". Must stay 0.
+    query: |
+      SELECT COUNTIF(standalone_confidence IS NULL OR standalone_confidence NOT IN (0.60, 0.40, 0.50, 0.45))
+      FROM `{{ var.project_id }}.marts.dim_tls_failure_evidence`
+    value: 0
 @bruin */
 
 SELECT * FROM UNNEST([

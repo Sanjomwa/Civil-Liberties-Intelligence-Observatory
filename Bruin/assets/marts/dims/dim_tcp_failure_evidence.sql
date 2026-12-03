@@ -66,6 +66,14 @@ columns:
   - name: confidence_score
     type: float
     description: Confidence score assigned to this failure string; 0.45 on every row, the pre-TD-80 flat value.
+
+custom_checks:
+  - name: confidence_score_matches_sql_literals
+    description: TD-171. confidence_score is non-null and one of the SQL literals below (0.45). A custom check because Bruin v0.11.664 renders a float accepted_values list as the integer string "0". Must stay 0.
+    query: |
+      SELECT COUNTIF(confidence_score IS NULL OR confidence_score NOT IN (0.45))
+      FROM `{{ var.project_id }}.marts.dim_tcp_failure_evidence`
+    value: 0
 @bruin */
 
 SELECT * FROM UNNEST([

@@ -14,6 +14,31 @@ depends:
 materialization:
   type: table
   strategy: create+replace
+
+columns:
+  - name: period_ending
+    type: string
+    description: Reporting period end date as published by Google (YYYY-MM-DD string). Part of the grain (period_ending, product, reason).
+    checks:
+      - name: not_null
+  - name: product
+    type: string
+    description: Google product the removal requests concern. Part of the grain (period_ending, product, reason).
+    checks:
+      - name: not_null
+  - name: reason
+    type: string
+    description: Reason category Google assigns to the requests. Part of the grain (period_ending, product, reason).
+    checks:
+      - name: not_null
+
+custom_checks:
+  - name: one_row_per_period_product_reason
+    description: TD-171. The grain (period_ending, product, reason) is unique, proven on live data 2026-12-03 (69 rows, 69 distinct keys; no two-column subset is unique). Must stay 0.
+    query: |
+      SELECT COUNT(*) - COUNT(DISTINCT TO_JSON_STRING(STRUCT(period_ending, product, reason)))
+      FROM `{{ var.project_id }}.stg.google_transparency_detailed`
+    value: 0
 @bruin */
 
 WITH raw AS (
