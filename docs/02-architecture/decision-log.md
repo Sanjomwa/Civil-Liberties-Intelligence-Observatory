@@ -786,3 +786,7 @@ The marker is registered in `pyproject.toml`. No `addopts` were added, so a bare
 ### 2026-12-03 — Check-coverage follow-ups
 
 Two small follow-ups to the check-coverage page. The comment in `tests/test_safe_materialize_expiry_guard.py` now says PyYAML is pinned in the Tests and Live workflows, rather than that it is missing from CI's requirements. `CLAUDE.md` now requires that any change to an asset's `@bruin` header, any added or removed asset, and any test that names an asset table regenerates the check-coverage page and its CSV in the same change, because `tests/test_check_coverage_page.py` fails in CI otherwise.
+
+### 2026-12-09 08:58 UTC — README refreshed to describe CLIO as it is today
+
+README refreshed to describe CLIO as it is today (OONI, Kenya, historical; ACLED history condensed into a short "History" section; Google Transparency Report wording per its undetermined reuse terms, as internal context rather than a public source). Dashboard, assets, tests and config were not touched. The repository-structure tree was updated to match `git ls-files`.
