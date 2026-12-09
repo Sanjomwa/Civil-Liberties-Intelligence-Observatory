@@ -790,3 +790,7 @@ Two small follow-ups to the check-coverage page. The comment in `tests/test_safe
 ### 2026-12-09 08:58 UTC — README refreshed to describe CLIO as it is today
 
 README refreshed to describe CLIO as it is today (OONI, Kenya, historical; ACLED history condensed into a short "History" section; Google Transparency Report wording per its undetermined reuse terms, as internal context rather than a public source). Dashboard, assets, tests and config were not touched. The repository-structure tree was updated to match `git ls-files`.
+
+### 2026-12-09 09:11 UTC — stale acled-era and gtr wording removed from two pages and the readme
+
+Stale ACLED-era and GTR wording removed from the methodology and welcome pages and the README (text only). The methodology page no longer lists the composite pressure index or the retired case study under the reporting layer, labels GTR as internal context with undetermined reuse terms, and no longer describes the composite as 75% conflict plus 25% platform. The welcome caption now names OONI only. No live page renders composite, platform-pressure or GTR takedown values. No logic, query, asset or test changed.

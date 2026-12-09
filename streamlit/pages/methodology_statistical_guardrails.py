@@ -77,10 +77,8 @@ Applies:
 
 Produces historical dashboard views of:
 
-- the composite pressure index (experimental)
 - protocol-level measurement anomalies
 - per-network (ASN) measurement anomaly scores (experimental)
-- the Finance Bill 2024 case study of a retired method
 """)
 
 st.divider()
@@ -285,7 +283,7 @@ st.dataframe(
         "Status": [
             "Real",
             "Withdrawn (Nov 2026)",
-            "Real",
+            "Internal context (reuse terms undetermined; not presented as a public source)",
             "Synthetic (fabricated)"
         ],
     }),
@@ -299,15 +297,12 @@ formally benched from this pipeline's scoring (ADR-0004).** It is
 generated for development (`scripts/lumen_parquet.py`, a fixed random
 seed), not sourced from a real Lumen export.
 
-As of 2026-07-05, `legal_pressure_score` is no longer a term in
-`composite_pressure_score` -- the composite is computed from
-`conflict_pressure_score` (75%) and `platform_pressure_score` (25%)
-only. `legal_pressure_score` and `legal_pressure_is_synthetic` remain
-in the underlying tables (schema, CTE, and provenance-flag machinery
-kept in place for a future real Lumen-equivalent), but no longer affect
-any figure on the National Stress Observatory, Protocol Anomalies vs.
-Composite Index (Date Snapshot tab), or Finance Bill 2024 (retired
-method) pages.
+`legal_pressure_score` was dropped from `composite_pressure_score` on
+2026-07-05. The composite was built mainly from ACLED conflict data,
+which was withdrawn in November 2026; no live page shows it, and it is
+no longer used for findings. `legal_pressure_score` and
+`legal_pressure_is_synthetic` remain in the underlying tables, kept for
+a future real Lumen-equivalent, but affect no figure on any page.
 
 A real, per-row `is_synthetic` flag is still carried from the staging
 layer through every downstream table. Lumen will be reconsidered for

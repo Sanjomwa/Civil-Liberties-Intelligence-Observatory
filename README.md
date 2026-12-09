@@ -18,7 +18,7 @@ CLIO's focus is information controls: internet censorship, shutdowns, throttling
 
 CLIO (Civil Liberties Intelligence Observatory) shows OONI internet-measurement results for Kenya through governed BigQuery marts and a Streamlit dashboard. The OONI data covers June 2023 – June 2025. Kenya is the current scope, not part of the project's name: country, dataset, and date-range settings are pipeline configuration variables rather than hardcoded assumptions, so the pipeline is built to extend to other countries through configuration. The pipeline is not ingesting new data on a schedule; the dashboard shows a historical backfill, not live monitoring.
 
-The pipeline also holds Google Transparency Report government takedown-request counts as internal context. Their reuse terms could not be determined (see "Data Licensing & Attribution"), so CLIO does not present them as a public data source. The dashboard's Welcome and Methodology pages still mention them. Legal-pressure (Lumen) data is not used: the Lumen figures in the pipeline are synthetic and are excluded from all live output.
+The pipeline also holds Google Transparency Report government takedown-request counts as internal context. Their reuse terms could not be determined (see "Data Licensing & Attribution"), so CLIO does not present them as a public data source. The dashboard's Methodology page lists them as internal context. Legal-pressure (Lumen) data is not used: the Lumen figures in the pipeline are synthetic and are excluded from all live output.
 
 The platform is designed to help examine questions such as:
 
@@ -125,7 +125,7 @@ Key intelligence surfaces (5 live pages, including Welcome):
 
 ```mermaid
 flowchart LR
-    Sources["OONI, Google Transparency, Lumen-style data"]
+    Sources["OONI (live); Google Transparency (internal context); Lumen (synthetic, benched)"]
     Ingest["Python ingestion and Parquet normalization"]
     Warehouse["BigQuery staging, facts, dimensions, features"]
     Intelligence["protocol regimes, lag relationships"]
@@ -460,7 +460,7 @@ Four sources feed the pipeline. Their raw-ingest assets expect real, specific lo
 | Source | Required? | Where to get it | Exact expected path |
 |---|---|---|---|
 | **OONI** | Yes — feeds the protocol/censorship-measurement chain, the dashboard's primary evidence source | OONI's public S3 bucket, `s3://ooni-data-eu-fra/raw/<YYYYMMDD>/` (no account needed), fetched with `scripts/download_ooni.ps1` (`aws s3 sync --no-sign-request`, Kenya only; set the start date and folder at the top of the script, then move the files to the path at right). CLIO's corpus contains six test types: dnscheck, WhatsApp, Telegram, Psiphon, Signal and Tor. Web Connectivity and Facebook Messenger were missing because the script's patterns used `web_connectivity`/`facebook_messenger`, while the bucket's folders are `webconnectivity`/`facebookmessenger`; the script now uses the folder names, with Web Connectivity off by default because of its size (about 90 GB compressed for this window). **Web Connectivity and Facebook Messenger are not in the corpus**, although OONI holds about 5.1 million and 51,000 Kenya measurements of them for 2023-06-01 to 2025-06-30 (OONI aggregation API, checked 2026-11-05). CLIO's OONI layer therefore does not cover website blocking. | `.jsonl.gz` files under `data/dev/ooni/ooni-kenya-censorship/`, normalized by `raw.ooni_conflict_measurements` into `data/dev/ooni/ooni_measurements.parquet` |
-| **Google Transparency Report** | Feeds `platform_pressure_score` and the pressure-attribution platform-drivers mart; the pipeline can be scoped to skip it (see below) | Google's Transparency Report government-requests pages, CSV export per report type (no official bulk API confirmed — see `docs/02-architecture/data_sources.md`) | `data/dev/google/google-government-removal-requests.csv` and `data/dev/google/google-government-detailed-removal-requests.csv` |
+| **Google Transparency Report** | Feeds `platform_pressure_score` (internal context; reuse terms undetermined); the pipeline can be scoped to skip it (see below) | Google's Transparency Report government-requests pages, CSV export per report type (no official bulk API confirmed — see `docs/02-architecture/data_sources.md`) | `data/dev/google/google-government-removal-requests.csv` and `data/dev/google/google-government-detailed-removal-requests.csv` |
 | **Lumen** | No — nothing to obtain | N/A. `raw.lumen_requests` fabricates its rows in code (`np.random.seed(42)`, deterministic); it does not read any external file. This branch is also formally excluded from the composite pressure score (ADR-0004) — it materializes but nothing live reads it. | N/A |
 
 **A real, disclosed reproducibility limitation:** the raw source files under `data/dev/` are not in this repository; you have to obtain them yourself. The ingest and load scripts find them relative to the repository root (`Path(__file__).resolve().parents[3]`), so a clone at any location works once the files are in place. **If you haven't downloaded the OONI files with `scripts/download_ooni.ps1`, you cannot reproduce the full pipeline end-to-end** — this is a genuine boundary, not a "just clone and run" claim. A partial run scoped to whichever source(s) you do have real data for is possible via Bruin's `--selector`/`--exclude-tag`/`--tag` flags (`bruin run --help`), since Bruin's DAG only materializes an asset once its declared dependencies exist — running the full `pipeline.yml` default against incomplete source data will halt at the first missing upstream asset, not degrade gracefully.
@@ -540,6 +540,8 @@ The repository also holds a prototype AI-assisted report writer, `llm_report_wri
 - **[`docs/02-architecture/erd-lineage.md`](docs/02-architecture/erd-lineage.md)** — the full pipeline dependency graph per source, generated from the live Bruin DAG, including the materialization-staleness CI check that keeps it from silently going stale.
 
 ### Statistical Methodology
+
+The pressure-correlation material below describes a method retired in November 2026 ([ADR-0016](docs/02-architecture/adr/0016-episode-based-method-replaces-rolling-correlation.md)); it is kept for reference and no longer used for findings.
 
 The platform uses guarded statistical inference rather than raw-count interpretation.
 
@@ -664,8 +666,7 @@ Findings and datasets that adapt OONI data are released under CC BY-NC-SA 4.0, a
 - **Google Transparency Report** — no source-specific reuse license could be located despite direct search; status is **Cannot Determine**, not assumed compliant.
 - **Lumen Database** — the platform's current Lumen-derived figures are synthetic placeholders, not real Lumen data, and are excluded from all live output (see "Data Model and Methodology" above).
 
-Because of the OONI terms above, **CLIO's OONI-derived intelligence layer is treated as non-commercial and grant/public-interest-funded for the foreseeable term, not as a product for direct sale.** This project does not redistribute the underlying third-party datasets — only transforms them into attributed, confidence-qualified findings — but transformation does not, on its own, remove OONI's NonCommercial restriction. The Finance Bill 2024 case study is released as free public-interest research, not a paid deliverable.
-
+Because of the OONI terms above, **CLIO's OONI-derived intelligence layer is treated as non-commercial and grant/public-interest-funded for the foreseeable term, not as a product for direct sale.** This project does not redistribute the underlying third-party datasets — only transforms them into attributed, confidence-qualified findings — but transformation does not, on its own, remove OONI's NonCommercial restriction.
 This posture governs CLIO's data and findings; it is separate from the MIT license on this repository's own code (see below).
 
 Some test fixtures contain OONI data (CC BY-NC-SA 4.0), not MIT-licensed code; see [`tests/fixtures/LICENSE-NOTE.md`](tests/fixtures/LICENSE-NOTE.md).

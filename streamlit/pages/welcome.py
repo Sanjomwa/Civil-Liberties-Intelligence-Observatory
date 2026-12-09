@@ -30,8 +30,8 @@ render_sidebar()
 st.title("🛰️ CLIO — Civil Liberties Intelligence Observatory")
 
 st.caption(
-    f"Historical network-measurement anomalies and platform "
-    f"takedown-request data. {COUNTRY} is the current pilot country."
+    f"Historical network-measurement anomalies from OONI. "
+    f"{COUNTRY} is the current pilot country."
 )
 
 st.info(
@@ -89,7 +89,7 @@ st.markdown(
     """
 CLIO is **observational and historical, not operational**. It does not
 identify individuals, track users, exploit networks, or provide real-time
-operational surveillance. It derives civil-liberties pressure indicators
+operational surveillance. It derives confidence-qualified indicators
 from historical data — it is not a live alerting system, and its
 outputs are evidence-weighted indicators, not definitive proof of intent or
 causality. See the Methodology page's "Responsible Use" guidance before
