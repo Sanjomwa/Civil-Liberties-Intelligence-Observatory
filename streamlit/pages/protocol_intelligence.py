@@ -160,9 +160,7 @@ with tab_regime:
     that protocol looked more anomalous compared to their own historical
     baseline. Bright regions indicate elevated statistical anomaly for
     that specific protocol -- this does not measure coordination or
-    synchronization across protocols; see the Protocol-Repression
-    Protocol Anomalies vs. Composite Index page for that separate, independently-computed
-    concept.
+    synchronization across protocols.
     """)
 
     heat = df.pivot_table(

@@ -794,3 +794,7 @@ README refreshed to describe CLIO as it is today (OONI, Kenya, historical; ACLED
 ### 2026-12-09 09:11 UTC — stale acled-era and gtr wording removed from two pages and the readme
 
 Stale ACLED-era and GTR wording removed from the methodology and welcome pages and the README (text only). The methodology page no longer lists the composite pressure index or the retired case study under the reporting layer, labels GTR as internal context with undetermined reuse terms, and no longer describes the composite as 75% conflict plus 25% platform. The welcome caption now names OONI only. No live page renders composite, platform-pressure or GTR takedown values. No logic, query, asset or test changed.
+
+### 2026-12-09 — protocol intelligence page: pointer to an archived page removed
+
+- text only: the stress heatmap note no longer refers readers to the archived composite index page.
