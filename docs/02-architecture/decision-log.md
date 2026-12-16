@@ -798,3 +798,9 @@ Stale ACLED-era and GTR wording removed from the methodology and welcome pages a
 ### 2026-12-09 — protocol intelligence page: pointer to an archived page removed
 
 - text only: the stress heatmap note no longer refers readers to the archived composite index page.
+
+### 2026-12-16 — Docs sync: TD-127 monitor note, TD-171 closed
+
+- TD-127: when the WhatsApp agreement monitor exits 1 because its rotating sample drew one of the 9 characterised measurements (CLIO marks them ANOMALOUS, OONI's current scorer does not), that exit is expected; check the measurement id against the list now recorded in TD-127. Decided 2026-11-25. No allowlist entry is added, because a signature-level entry would also hide regressions of the TD-105/TD-126 kind.
+- TD-171: closed. `marts.fact_takedown_activity` is accepted as keyless. It holds exact duplicate rows because the synthetic Lumen side has no `request_id`. No surrogate key is added while Lumen stays synthetic and benched; revisit if real Lumen data is ingested. Decided 2026-12-16.
+- Files changed: `docs/02-architecture/technical-debt-inventory.md`, `docs/02-architecture/decision-log.md`. Text only; no SQL, Python, `@bruin` header, test or workflow changed.
