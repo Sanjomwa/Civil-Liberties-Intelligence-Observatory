@@ -15,8 +15,8 @@ description: |
   gives zero accuracy (int.ooni_experiment_results.ooni_zero_accuracy_rule_id
   IS NOT NULL) are left out here. This is the one shared filter point for
   every asset that counts observations through this table
-  (features.protocol_daily_signals, marts.fact_protocol_blocking_summary,
-  reporting.mart_pressure_attribution_ooni_daily), so their numerators and
+  (features.protocol_daily_signals and marts.fact_protocol_blocking_summary),
+  so their numerators and
   denominators both drop those rows. The rows stay in
   int.ooni_experiment_results, flagged. features.ooni_weekly_signals reads
   int.ooni_experiment_results directly and applies the same filter itself.
@@ -79,7 +79,7 @@ columns:
     description: UTC calendar date of measurement_start_time.
   - name: result_state
     type: string
-    description: Interpretation of the single observation. BLOCKED (interference evidence), OK, DOWN (NXDOMAIN or timeout) or UNKNOWN.
+    description: Interpretation of the single observation. BLOCKED (interference evidence), OK (including any HTTP response with a status code and no transport failure, other than 451), DOWN (a DNS NXDOMAIN, or a TCP or TLS timeout; DNS and HTTP timeouts are UNKNOWN) or UNKNOWN.
   - name: is_blocking_signal
     type: boolean
     description: TRUE when result_state is BLOCKED. Rows whose measurement OONI's scorer gives zero accuracy are not in this table, so it is never TRUE for them.

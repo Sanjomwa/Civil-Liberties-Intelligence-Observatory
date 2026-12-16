@@ -576,6 +576,15 @@ verdicts AS (
       -- The size of the difference has not been measured; TD-101's 47/47
       -- matched-pair sample and 7 agreement-check runs with 0 telegram
       -- disagreements bound it as rare.
+      -- Measured 2026-12-16 (audit Phase 1b, P1B-013; TD-185): of 50,905
+      -- scored Telegram measurements, OONI's rule flags 2,768 and this arm
+      -- 2,349. All 419 differences (0.82%) are partial failures that OONI's
+      -- rule marks anomalous and this arm marks OK (most often 4 of 13 DC
+      -- endpoints unreachable and 4 of 12 HTTP requests failed), clustered
+      -- in 2024-06 (151) and 2024-05 (70) and on AS328977 (303); 0 the
+      -- other way. Keeping the probe's all-endpoints-failed rule is a
+      -- deliberate choice (project owner, 2026-12-16), documented on the
+      -- Methodology page; comment only, no logic change.
       WHEN 'telegram' THEN CASE
         WHEN s.telegram_tcp_blocking IS NULL
           AND s.telegram_http_blocking IS NULL

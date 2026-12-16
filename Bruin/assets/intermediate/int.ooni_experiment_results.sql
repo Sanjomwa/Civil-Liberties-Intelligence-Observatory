@@ -78,7 +78,7 @@ columns:
     description: Raw failure string the probe reported for the observation (DNS, TCP, TLS or HTTP failure); NULL when the observation reported no failure.
   - name: result_state
     type: string
-    description: Interpretation of the single observation. BLOCKED (interference evidence, such as a bogon DNS answer, a TCP or TLS reset, or HTTP 451), OK, DOWN (NXDOMAIN or timeout) or UNKNOWN. Set before the zero-accuracy flag and not changed by it.
+    description: Interpretation of the single observation. BLOCKED (interference evidence, such as a bogon DNS answer, a TCP or TLS reset, or HTTP 451), OK (including, since 2026-12-16, any HTTP response with a status code and no transport failure, as OONI scores it), DOWN (a DNS NXDOMAIN, or a TCP or TLS timeout; DNS and HTTP timeouts are UNKNOWN) or UNKNOWN. Set before the zero-accuracy flag and not changed by it.
     checks:
       - name: accepted_values
         value: [BLOCKED, OK, DOWN, UNKNOWN]
@@ -87,17 +87,16 @@ columns:
     description: Protocol-prefixed label for the reason behind result_state, for example dns.bogon, dns.nxdomain, tcp.rst, tls.timeout, http.451 or http.ok. Failure strings not otherwise classified appear as the lower-cased failure prefixed with the protocol.
   - name: confidence_score
     type: float
-    description: Fixed heuristic confidence in result_state, between 0 and 1 (for example 0.90 for a bogon DNS answer or HTTP 451, 0.80 for a TCP reset, 0.70 for a successful observation, 0.40 to 0.45 for unclassified failures). Not a probability.
+    description: Fixed heuristic confidence in result_state, between 0 and 1 (for example 0.90 for a bogon DNS answer or HTTP 451, 0.80 for a TCP reset, 0.70 for a successful observation, including an HTTP response with no transport failure, 0.40 to 0.45 for unclassified failures). Not a probability.
   - name: exclusion_reason
     type: string
     description: |
-      TD-68/TD-69 (2026-08-01): nullable. Set when a raw signal that would
-      otherwise classify as interference is a confirmed benign artifact
-      (a known client-side canary hostname, a known-good rotated TLS root
-      CA). result_state/blocking_detail already reflect the corrected
-      verdict; this column exists so the original evidence and the reason
-      it was excluded stay visible and auditable, rather than silently
-      disappearing into 'OK'.
+      TD-69 (2026-08-01): nullable. KNOWN_SIGNAL_ROOT_CA marks a Signal
+      TLS ssl_unknown_authority row that presents the known-good rotated
+      root CA; result_state already reflects the corrected verdict, and
+      this keeps the evidence auditable. The TD-68 canary
+      (uptime.signal.org) is not recorded here: it is left out of the DNS
+      is_answer_bogon test instead (P1B-012(b), 2026-12-16).
 
       ADR-0017 (2026-11-22): also 'OONI_ZERO_ACCURACY:<rule_id>' when the
       row's measurement meets an adopted rule in
@@ -116,8 +115,8 @@ columns:
       NULL otherwise. Every asset that counts observations filters on
       this column being NULL, numerators and denominators alike: today
       that is marts.fact_ooni_censorship_signals (shared by
-      features.protocol_daily_signals, marts.fact_protocol_blocking_summary
-      and reporting.mart_pressure_attribution_ooni_daily) and
+      features.protocol_daily_signals and
+      marts.fact_protocol_blocking_summary) and
       features.ooni_weekly_signals' direct read. Flagged rows are kept
       here, not deleted, so they stay traceable.
   - name: is_blocking_signal
@@ -240,7 +239,7 @@ tcp_source AS (
     -- future failure mode, which must default to UNKNOWN/0.45, never
     -- inherit an elevated tier -- see the COALESCE/fallback arms below,
     -- not this join). Same join shape as tls_source's join to
-    -- marts.dim_tls_failure_evidence above.
+    -- marts.dim_tls_failure_evidence below.
     dim.result_state AS tcp_failure_result_state,
     dim.blocking_detail AS tcp_failure_blocking_detail,
     dim.confidence_score AS tcp_failure_confidence_score
@@ -303,8 +302,10 @@ tls_source AS (
     -- marts.dim_tls_failure_evidence -- NULL when tls_failure is NULL
     -- (a success, handled separately below) or when tls_failure is a
     -- string not present in that table (an unmapped/future failure mode,
-    -- which must default LOW, never inherit an elevated tier -- see the
-    -- COALESCE in the confidence_score CASE below, not this join).
+    -- which falls back to 0.45 -- the LOW tier in dim_censorship_confidence,
+    -- and never above the tiers reviewed in the dimension table, though
+    -- above generic_timeout_error's 0.40 -- see the COALESCE in the
+    -- confidence_score CASE below, not this join).
     dim.standalone_confidence AS tls_failure_standalone_confidence,
     -- TD-72 item (d) / TD-69 (2026-08-01): Signal rotated its TLS root CA
     -- in 2022 (old "TextSecure"/Open Whisper Systems root -> new "Signal
@@ -380,9 +381,13 @@ tls AS (
     -- below for any row that happened to present a recognized cert AND
     -- fail for an unrelated reason, masking a real interference signal.
     -- Narrowing to the exact confirmed artifact (ssl_unknown_authority)
-    -- fixes both: TD-72 stays entirely unfixed and uniform across all four
-    -- apps as intended, and reset/timeout rows keep falling through to
-    -- their real verdicts regardless of which certificate they presented.
+    -- fixes both: TD-72 stayed unfixed and uniform across all four apps
+    -- at the time, and reset/timeout rows keep falling through to their
+    -- real verdicts regardless of which certificate they presented.
+    -- (Corrected 2026-12-16, P1B-012(a): TD-72 was then fixed below --
+    -- `WHEN handshake_success IS TRUE THEN 'OK'` -- so those ~166K rows,
+    -- and every app's successful handshakes, are now OK / tls.ok; no
+    -- tls.unknown rows remain.)
     -- TD-72 (2026-08-01): handshake_success now genuinely reflects success
     -- (tls_failure IS NULL, fixed at the staging layer). Deliberately NOT
     -- restoring a `WHEN handshake_success IS FALSE THEN 'BLOCKED'` arm here
@@ -457,9 +462,14 @@ tls AS (
     -- and ssl_unknown_authority (the residual, non-cert-exclusion-matched
     -- rows) are deliberately still mapped to 0.45 in the dimension table
     -- itself, not elevated -- the corroboration signal that would justify
-    -- raising them (agreement with OONI's own anomaly/blocking_general
-    -- verdict) does not exist in CLIO's ingested raw measurement JSON,
-    -- confirmed live before shipping this fix, not assumed.
+    -- raising them (agreement with OONI's own fastpath anomaly/
+    -- blocking_general scores, or a control-vantage measurement) does not
+    -- exist in CLIO's ingested raw measurement JSON, confirmed live before
+    -- shipping this fix, not assumed. (Clarified 2026-12-16, P1B-005: the
+    -- raw test_keys of the messaging tests do carry the probe's own
+    -- blocking fields, e.g. telegram_tcp_blocking, which CLIO reads in
+    -- stg.ooni_measurement_summary; those are the probe's verdict, not the
+    -- independent corroboration meant here.)
     CASE
       WHEN tls_failure = 'ssl_unknown_authority' AND test_name = 'signal' AND presents_known_signal_root_ca THEN 0.70
       WHEN handshake_success IS TRUE THEN 0.70
@@ -488,9 +498,11 @@ tls AS (
     -- once TD-72 was found). Deliberately excludes the further ~166K
     -- already-tls_failure-IS-NULL rows that also present a recognized
     -- Signal cert -- those were never a false-BLOCKED (or false-UNKNOWN)
-    -- signal this fix set out to correct; they are TD-72's bug, not TD-69's,
-    -- and now correctly remain UNKNOWN, uniform with whatsapp/telegram/
-    -- psiphon's equally-affected (but unfixed-here) successful rows.
+    -- signal this fix set out to correct; they were TD-72's bug, not
+    -- TD-69's. (Corrected 2026-12-16, P1B-012(a): TD-72's fix, the
+    -- `handshake_success IS TRUE` arms above, now makes them OK / tls.ok
+    -- with every other app's successful handshakes; this column stays
+    -- NULL for them.)
     CASE
       WHEN tls_failure = 'ssl_unknown_authority' AND test_name = 'signal' AND presents_known_signal_root_ca
         THEN 'KNOWN_SIGNAL_ROOT_CA'
@@ -516,11 +528,27 @@ http AS (
     CAST(NULL AS STRING) AS endpoint_ip,
     CAST(NULL AS INT64) AS endpoint_port,
     http_failure AS failure_reason,
+    -- TD-186 / P1B-007 (2026-12-16): an HTTP response with a status code
+    -- and no transport failure is OK, whatever the status (other than
+    -- 451). This follows OONI's own scorers, which count a request with
+    -- no `failure` as a success regardless of its status code (e.g.
+    -- ooni/backend fastpath/fastpath/core.py:649-650 at 27f2b28). Before
+    -- this date such rows were UNKNOWN at 0.40, but they are the normal
+    -- answers of these endpoints: Telegram's DC endpoints answer 404,
+    -- web.whatsapp.com 400, Signal 403/404/503. Through unknown_rate ->
+    -- high_unknown_flag they had pinned HTTP's regime confidence to LOW
+    -- (the same effect TD-72 fixed for TLS). The code keeps its
+    -- status-specific label (http.status_404 etc.) rather than 'http.ok',
+    -- so the status stays traceable; features.protocol_daily_signals'
+    -- http_error_events therefore still counts these responses, as before.
+    -- Arm order: 451 first (BLOCKED), then 2xx/3xx (unchanged), then any
+    -- transport failure (UNKNOWN, unchanged), then any other status with
+    -- no failure (OK, the change).
     CASE
       WHEN status_code = 451 THEN 'BLOCKED'
       WHEN status_code BETWEEN 200 AND 399 THEN 'OK'
       WHEN http_failure IS NOT NULL THEN 'UNKNOWN'
-      WHEN status_code IS NOT NULL THEN 'UNKNOWN'
+      WHEN status_code IS NOT NULL THEN 'OK'
       ELSE 'UNKNOWN'
     END AS result_state,
     CASE
@@ -533,6 +561,8 @@ http AS (
     CASE
       WHEN status_code = 451 THEN 0.90
       WHEN status_code BETWEEN 200 AND 399 THEN 0.70
+      WHEN http_failure IS NOT NULL THEN 0.40
+      WHEN status_code IS NOT NULL THEN 0.70
       ELSE 0.40
     END AS confidence_score,
     CAST(NULL AS STRING) AS exclusion_reason

@@ -42,6 +42,15 @@ columns:
     description: Protocol layer of the experiment result. Part of the grain.
     checks:
       - name: not_null
+  - name: high_confidence_events
+    type: integer
+    description: Blocking signals (is_blocking_signal) whose confidence_score falls in the HIGH tier of marts.dim_censorship_confidence. Counted over blocking signals only since 2026-12-16 (TD-186); before that it counted every observation.
+  - name: medium_confidence_events
+    type: integer
+    description: Blocking signals (is_blocking_signal) whose confidence_score falls in the MEDIUM tier of marts.dim_censorship_confidence. Counted over blocking signals only since 2026-12-16 (TD-186); before that it counted every observation, so successful observations at 0.70 were included.
+  - name: low_confidence_events
+    type: integer
+    description: Blocking signals (is_blocking_signal) whose confidence_score falls in the LOW tier of marts.dim_censorship_confidence, or has no tier. Counted over blocking signals only since 2026-12-16 (TD-186); before that it counted every observation.
 
 custom_checks:
   - name: one_row_per_month_country_test_protocol
@@ -135,9 +144,13 @@ aggregated AS (
         COUNTIF(STARTS_WITH(blocking_detail, 'http.') AND is_blocking_signal) AS http_blocking_events,
 
         -- confidence bands (thresholds from marts.dim_censorship_confidence, per ADR-0001)
-        COUNTIF(confidence_level = 'HIGH') AS high_confidence_events,
-        COUNTIF(confidence_level = 'MEDIUM') AS medium_confidence_events,
-        COUNTIF(confidence_level IN ('LOW', 'NONE')) AS low_confidence_events,
+        -- TD-186 / P1B-006 (2026-12-16): blocking signals only, as
+        -- features.protocol_daily_signals already counts them. Before this
+        -- date the three counts covered every observation, so the ~9.3M OK
+        -- rows at confidence 0.70 were counted as "medium-confidence events".
+        COUNTIF(is_blocking_signal AND confidence_level = 'HIGH') AS high_confidence_events,
+        COUNTIF(is_blocking_signal AND confidence_level = 'MEDIUM') AS medium_confidence_events,
+        COUNTIF(is_blocking_signal AND confidence_level IN ('LOW', 'NONE')) AS low_confidence_events,
 
         SAFE_DIVIDE(
             COUNTIF(is_blocking_signal),
