@@ -357,6 +357,8 @@ st.info("""
 **Psiphon verdicts differ from OONI's by design.** CLIO records a failed Psiphon bootstrap as FAILED (the tool couldn't connect), not as an anomaly. OONI's own scoring counts these as anomalies, so CLIO's Psiphon anomaly rate is lower than OONI's (zero in this data) by design.
 
 **Telegram verdicts differ from OONI's on partial failures.** CLIO flags a Telegram measurement only when the probe reports that every endpoint failed. OONI's scoring also flags partial failures, so it counts 419 more measurements (0.8%) as anomalous in this data, mostly in May and June 2024.
+
+**HTTP connection resets.** A connection reset on a plain `http://` request counts as a blocking signal, as TCP and TLS resets do. A reset on an `https://` request is counted once, at the TLS layer.
 """)
 
 st.warning("""

@@ -78,7 +78,7 @@ columns:
     description: Raw failure string the probe reported for the observation (DNS, TCP, TLS or HTTP failure); NULL when the observation reported no failure.
   - name: result_state
     type: string
-    description: Interpretation of the single observation. BLOCKED (interference evidence, such as a bogon DNS answer, a TCP or TLS reset, or HTTP 451), OK (including, since 2026-12-16, any HTTP response with a status code and no transport failure, as OONI scores it), DOWN (a DNS NXDOMAIN, or a TCP or TLS timeout; DNS and HTTP timeouts are UNKNOWN) or UNKNOWN. Set before the zero-accuracy flag and not changed by it.
+    description: Interpretation of the single observation. BLOCKED (interference evidence, such as a bogon DNS answer, a TCP or TLS reset, a connection reset on a plain http:// request since 2026-12-16 (https:// resets stay UNKNOWN, as they are counted at the TLS layer), or HTTP 451), OK (including, since 2026-12-16, any HTTP response with a status code and no transport failure, as OONI scores it), DOWN (a DNS NXDOMAIN, or a TCP or TLS timeout; DNS and HTTP timeouts are UNKNOWN) or UNKNOWN. Set before the zero-accuracy flag and not changed by it.
     checks:
       - name: accepted_values
         value: [BLOCKED, OK, DOWN, UNKNOWN]
@@ -87,7 +87,7 @@ columns:
     description: Protocol-prefixed label for the reason behind result_state, for example dns.bogon, dns.nxdomain, tcp.rst, tls.timeout, http.451 or http.ok. Failure strings not otherwise classified appear as the lower-cased failure prefixed with the protocol.
   - name: confidence_score
     type: float
-    description: Fixed heuristic confidence in result_state, between 0 and 1 (for example 0.90 for a bogon DNS answer or HTTP 451, 0.80 for a TCP reset, 0.70 for a successful observation, including an HTTP response with no transport failure, 0.40 to 0.45 for unclassified failures). Not a probability.
+    description: Fixed heuristic confidence in result_state, between 0 and 1 (for example 0.90 for a bogon DNS answer or HTTP 451, 0.80 for a TCP reset or a plain http:// connection reset, 0.70 for a successful observation, including an HTTP response with no transport failure, 0.40 to 0.45 for unclassified failures). Not a probability.
   - name: exclusion_reason
     type: string
     description: |
@@ -541,12 +541,26 @@ http AS (
     -- status-specific label (http.status_404 etc.) rather than 'http.ok',
     -- so the status stays traceable; features.protocol_daily_signals'
     -- http_error_events therefore still counts these responses, as before.
-    -- Arm order: 451 first (BLOCKED), then 2xx/3xx (unchanged), then any
-    -- transport failure (UNKNOWN, unchanged), then any other status with
-    -- no failure (OK, the change).
+    -- TD-186 / P1B-008 (2026-12-16): a connection reset on a plain
+    -- http:// request is BLOCKED, with the TCP reset arm's confidence
+    -- (0.80), as TCP and TLS resets already are. A plain-HTTP request has
+    -- no TLS layer, so this is the only place its reset is recorded (1,736
+    -- rows on 2026-12-16: Telegram 1,722, WhatsApp 14; before, UNKNOWN at
+    -- 0.40). A reset on an https:// request stays UNKNOWN: the same reset
+    -- is normally already counted at the TLS layer, and counting it here
+    -- as well would count it twice (about 21 https resets with no TLS
+    -- reset in the same measurement stay uncounted, accepted). The code
+    -- keeps the existing failure label (http.connection_reset). The URL
+    -- test reads COALESCE(url, target),
+    -- the same expression as observation_target.
+    -- Arm order: 451 first (BLOCKED), then 2xx/3xx (unchanged), then a
+    -- plain-HTTP connection reset (BLOCKED), then any other transport
+    -- failure (UNKNOWN, unchanged), then any other status with no failure
+    -- (OK).
     CASE
       WHEN status_code = 451 THEN 'BLOCKED'
       WHEN status_code BETWEEN 200 AND 399 THEN 'OK'
+      WHEN http_failure = 'connection_reset' AND STARTS_WITH(LOWER(COALESCE(url, target)), 'http://') THEN 'BLOCKED'
       WHEN http_failure IS NOT NULL THEN 'UNKNOWN'
       WHEN status_code IS NOT NULL THEN 'OK'
       ELSE 'UNKNOWN'
@@ -554,6 +568,7 @@ http AS (
     CASE
       WHEN status_code = 451 THEN 'http.451'
       WHEN status_code BETWEEN 200 AND 399 THEN 'http.ok'
+      WHEN http_failure = 'connection_reset' AND STARTS_WITH(LOWER(COALESCE(url, target)), 'http://') THEN 'http.connection_reset'
       WHEN http_failure IS NOT NULL THEN CONCAT('http.', LOWER(http_failure))
       WHEN status_code IS NOT NULL THEN CONCAT('http.status_', CAST(status_code AS STRING))
       ELSE 'http.unknown'
@@ -561,6 +576,7 @@ http AS (
     CASE
       WHEN status_code = 451 THEN 0.90
       WHEN status_code BETWEEN 200 AND 399 THEN 0.70
+      WHEN http_failure = 'connection_reset' AND STARTS_WITH(LOWER(COALESCE(url, target)), 'http://') THEN 0.80
       WHEN http_failure IS NOT NULL THEN 0.40
       WHEN status_code IS NOT NULL THEN 0.70
       ELSE 0.40
