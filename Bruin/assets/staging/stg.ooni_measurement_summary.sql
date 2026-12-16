@@ -15,10 +15,13 @@ description: |
   stg.ooni_measurements (this is a wide SELECT, not a filter -- every
   measurement gets a row here regardless of test_name).
 
-  This is strictly additive and has NO CONSUMER YET as of this commit --
-  int.ooni_experiment_results.sql, result_state, and every existing
-  downstream mart/Streamlit page are untouched. See
-  int.ooni_measurement_verdicts.sql (Phase 2) for the first consumer.
+  This was strictly additive when written: int.ooni_experiment_results.sql,
+  result_state, and the existing downstream marts and Streamlit pages were
+  untouched. Corrected 2026-12-16 (audit Phase 1a, P1A-002): the original
+  "NO CONSUMER YET" claim is out of date. Consumers today are
+  int.ooni_measurement_verdicts_candidate (Phase 2 verdict layer),
+  reporting.ooni_data_freshness, and tests under tests/ that read this
+  table or its SQL.
 
   Field vocabulary verified live against Kenya's actual corpus before
   writing this SQL (TD-87 Phase 1/2 relay session, 2026-08-15), not
@@ -59,12 +62,15 @@ description: |
     types -- genuinely dead, exactly as flagged before this session.
     ooni_raw.py's `obj.get("failure")` never finds a value in the raw
     JSON OONI actually ships for any test type in this corpus.
-  - engine_version does not exist as a field anywhere in the raw JSON
-    (checked, always NULL) -- only test_version (already typed on
-    stg.ooni_measurements) and software_version (the OONI Probe app
-    version, a different concept) exist. test_version is carried through
-    below since it is required to join marts.dim_ooni_probe_version_accuracy
-    in Phase 2.
+  - engine_version: corrected 2026-12-16 (audit Phase 1a, P1A-002). The
+    original note here said engine_version does not exist in the raw JSON.
+    It does, at $.annotations.engine_version in raw_measurement, non-null
+    on every signal, telegram, whatsapp and psiphon row; OONI's SIG-B5
+    rule reads it (int.ooni_zero_accuracy_measurements). It is not
+    extracted into this table. test_version (already typed on
+    stg.ooni_measurements) is carried through below since it is required
+    to join marts.dim_ooni_probe_version_accuracy in Phase 2;
+    software_version (the OONI Probe app version) is a different concept.
   - tor's targets and dnscheck's lookups are both dicts keyed by an
     opaque/URL-shaped key (same blocker as TD-47) -- confirmed live,
     genuinely not extractable via a fixed JSONPath. Neither is attempted
@@ -247,9 +253,11 @@ SELECT
 
   -- whatsapp (ts-018-whatsapp.md) -- three status fields, each in
   -- {'ok','blocked'} only, confirmed live. The two "list of affected
-  -- endpoints" fields are arrays, not booleans -- extracted as counts;
-  -- test_anomaly_flag derivation in int.ooni_measurement_verdicts treats
-  -- count > 0 as the boolean signal the original design hypothesized.
+  -- endpoints" fields are arrays, not booleans -- extracted as counts.
+  -- test_anomaly_flag is derived in int.ooni_measurement_verdicts_candidate
+  -- (not int.ooni_measurement_verdicts, which is a SELECT * copy), and
+  -- TD-105 removed both counts from its whatsapp OR-chain, so neither
+  -- count drives a verdict today (corrected 2026-12-16, P1A-002).
   JSON_VALUE(raw_test_keys, '$.whatsapp_endpoints_status') AS whatsapp_endpoints_status,
   JSON_VALUE(raw_test_keys, '$.whatsapp_web_status') AS whatsapp_web_status,
   JSON_VALUE(raw_test_keys, '$.whatsapp_web_failure') AS whatsapp_web_failure,

@@ -25,6 +25,8 @@ A read-only check on 2026-11-23 found:
    - the rule is met, so the measurement is excluded exactly as under ADR-0017, at both levels;
    - the rule is not met;
    - undetermined (band row with no exact time), which is kept and counted, not excluded.
+
+   *Amendment, 2026-12-16 (TD-162, audit Phase 1a):* undetermined rows are still kept and counted, not excluded, but any such row now fails the build: custom check `no_undetermined_date_rule_state` on `int.ooni_receive_time`, `value: 0`. Refresh the uid band lookup before re-ingesting OONI data.
 5. **Rebuild** only through `Bruin/scripts/safe_run/safe_materialize.py`, with before-and-after figures.
 
 ## Consequences

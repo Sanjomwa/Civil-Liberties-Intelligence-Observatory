@@ -57,7 +57,13 @@ description: |
   CASE and reports.md's 2026-08-15 TD-93 entry for the full finding and
   the matched-pair verification (100% substantive agreement, up from
   78.8%, on the same 66-measurement sample TD-91's own investigation
-  used).
+  used). Note added 2026-12-16 (audit Phase 1a, P1A-012): since ADR-0017
+  this branch fires on no row. Every measurement carrying
+  signal_legacy_endpoint_nxdomain_only meets an OONI zero-accuracy rule
+  or a CLIO bad-version discard first and gets a NULL verdict; signal
+  has 0 FAILED verdicts. The branch is kept. If it ever fired on a
+  SCORED row, OONI's pinned code (ooni/backend fastpath/fastpath/core.py
+  at commit 27f2b28) would call that measurement ANOMALOUS, not FAILED.
 
   OONI's own real, per-measurement verdict vocabulary (OK / CONFIRMED /
   ANOMALOUS / FAILED), derived from each test's own probe-submitted
@@ -87,6 +93,9 @@ description: |
   already extracts and this asset already consumes via test_anomaly_flag.
   See the ooni_verdict CASE below for the one concrete correction this
   finding produced (psiphon_failure moved from ANOMALOUS to FAILED).
+  That psiphon reading is CLIO's own, not OONI's: OONI's scorer reports
+  a failed psiphon bootstrap as an anomaly. It is a deliberate
+  divergence (TD-125); see the comment on the FAILED branch below.
 
   fingerprint_match_id is always NULL this phase (real fingerprint
   matching against ooni/blocking-fingerprints is Phase 5, out of scope
@@ -120,6 +129,16 @@ description: |
   ADR-0001/TD-05-shaped "built but never joined" failure this session
   checked for did not recur), only the downstream *use* of its result
   was the still-open decision, resolved this session as exclude-not-flag.
+  Corrected 2026-12-16 (audit Phase 1a, P1A-015): the paragraph above
+  describes the gate before ADR-0017. Since ADR-0017 (see below) the
+  gate's operative source of discards is int.ooni_zero_accuracy_
+  measurements; marts.dim_ooni_probe_version_accuracy's one TRUE row
+  (signal 0.2.0) is reached by no measurement, so that table now only
+  labels rows SCORED or UNKNOWN_VERSION (the custom check
+  no_unknown_probe_version below fails the build on any UNKNOWN_VERSION
+  row). The "no engine_version field" correction is also out of date:
+  engine_version exists at $.annotations.engine_version and OONI's SIG-B5
+  rule uses it.
 
   TD-101 Phase 3 (2026-08-20): dnscheck's FAILED tier is now reachable.
   Previously EVERY non-NULL dnscheck_bootstrap_failure value routed to
@@ -330,6 +349,20 @@ custom_checks:
         AND ooni_verdict_source != 'NOT_IMPLEMENTED'
         AND probe_accuracy_gate NOT IN ('DISCARDED_BAD_PROBE_VERSION', 'DISCARDED_OONI_ZERO_ACCURACY')
     value: 0
+  - name: no_unknown_probe_version
+    description: |
+      Audit Phase 1a, P1A-007 / TD-182 (2026-12-16). Counts rows whose
+      (test_name, test_version) has no row in
+      marts.dim_ooni_probe_version_accuracy (probe_accuracy_gate =
+      'UNKNOWN_VERSION'). Such a row is still given a verdict and enters
+      every published rate, so a new test or test version must be reviewed
+      and added to marts.dim_ooni_probe_version_accuracy before it is
+      scored. Must stay 0.
+    query: |
+      SELECT COUNT(*)
+      FROM `{{ var.project_id }}.int.ooni_measurement_verdicts_candidate`
+      WHERE probe_accuracy_gate = 'UNKNOWN_VERSION'
+    value: 0
 
 columns:
   - name: measurement_id
@@ -533,6 +566,16 @@ verdicts AS (
           OR s.whatsapp_registration_accessible IS FALSE THEN TRUE
         ELSE FALSE
       END
+      -- Method note added 2026-12-16 (audit Phase 1a, P1A-011): this arm
+      -- uses the probe's own telegram_tcp_blocking, telegram_http_blocking
+      -- and telegram_web_status. OONI's scorer (score_measurement_telegram,
+      -- ooni/backend fastpath/fastpath/core.py:605-681, commit 27f2b28)
+      -- ignores the probe's tcp_blocking, http_blocking and web_failure
+      -- and recomputes a score from tcp_connect and requests instead, so
+      -- the two methods can disagree (for example on partial failures).
+      -- The size of the difference has not been measured; TD-101's 47/47
+      -- matched-pair sample and 7 agreement-check runs with 0 telegram
+      -- disagreements bound it as rare.
       WHEN 'telegram' THEN CASE
         WHEN s.telegram_tcp_blocking IS NULL
           AND s.telegram_http_blocking IS NULL
@@ -719,11 +762,21 @@ SELECT
     -- generalize. psiphon_failure's real values ("clientlib: tunnel
     -- establishment timeout", "StartTunnel called multiple times",
     -- "psiphonfeat: not enabled", etc.) are probe/tunnel-level breakage,
-    -- matching OONI's own FAILED semantics ("the probe itself broke")
-    -- precisely -- not ANOMALOUS ("signs of possible interference"),
-    -- which is what this fix corrects: these rows were previously
-    -- reachable only via test_anomaly_flag's TRUE branch, folding a
-    -- genuine probe failure into the same bucket as a detected block.
+    -- which CLIO records as FAILED ("the tool couldn't connect") rather
+    -- than ANOMALOUS ("signs of possible interference"): these rows were
+    -- previously reachable only via test_anomaly_flag's TRUE branch,
+    -- folding a probe failure into the same bucket as a detected block.
+    -- Corrected 2026-12-16 (audit Phase 1a, P1A-010): this is NOT what
+    -- OONI does. An earlier version of this comment said it matched
+    -- OONI's FAILED semantics precisely; it does not. OONI's score_psiphon
+    -- (ooni/backend fastpath/fastpath/core.py:1227-1261, commit 27f2b28)
+    -- sets blocking_general = 1.0 and accuracy = 1.0 for any non-null
+    -- failure, so OONI's API reports these measurements as anomalies, not
+    -- failures. In CLIO's corpus that is 863 measurements (2 + 861),
+    -- which CLIO marks FAILED; CLIO's psiphon ANOMALOUS count is 0 by
+    -- construction (the psiphon flag arm above is hard-wired FALSE).
+    -- CLIO's FAILED reading is a deliberate divergence, kept by the
+    -- owner's decision (TD-125); the Methodology page states it.
     WHEN measurement_failure IS NOT NULL
       OR control_failure IS NOT NULL
       OR psiphon_failure IS NOT NULL THEN 'FAILED'
@@ -749,6 +802,15 @@ SELECT
     -- measurements against OONI's real anomaly/confirmed/failure
     -- booleans) reached 100% substantive agreement with this rule,
     -- versus 78.8% before it -- see reports.md's 2026-08-15 TD-93 entry.
+    -- Note added 2026-12-16 (audit Phase 1a, P1A-012): since ADR-0017
+    -- this branch fires on no row. Every measurement carrying the flag
+    -- is discarded by the gate above (OONI zero-accuracy rule or CLIO
+    -- bad-version discard) before reaching here, and signal has 0 FAILED
+    -- verdicts; the matched-pair figures above predate ADR-0017. The
+    -- branch is kept deliberately. If it ever fired on a SCORED row,
+    -- OONI's pinned code would call that measurement ANOMALOUS, not
+    -- FAILED: score_signal sets blocking_general = 1.0 for a blocked
+    -- backend, and only a zero-accuracy rule makes OONI report a failure.
     WHEN signal_legacy_endpoint_nxdomain_only THEN 'FAILED'
     -- TD-101 Phase 3 (2026-08-20). dnscheck's bootstrap layer reports six
     -- distinct non-NULL failure values live (see this file's header for

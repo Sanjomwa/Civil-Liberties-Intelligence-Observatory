@@ -65,6 +65,19 @@ description: |
     SIG-B6, SIG-B7, TOR-2..TOR-4) meet no row in CLIO's corpus today. They
     are not adopted; a future row meeting one of them is not excluded by
     this table.
+  - Added 2026-12-16 (audit Phase 1a, P1A-006): OONI's pinned code has
+    further zero-accuracy sites for tests in CLIO's corpus. The
+    2026-11-22 sweep evaluated them and all fire on 0 rows; they are not
+    adopted, on the same terms as the line above:
+    - score_psiphon: bootstrap_time 0 without a failure (core.py:1242);
+      no resolver_ip (core.py:1256).
+    - score_measurement_telegram: a request without a URL (core.py:634).
+    - score_measurement_whatsapp: an unknown failure (core.py:874); the
+      ascii failure (core.py:879); no requests (core.py:885); a missing
+      web or registration entry (core.py:905); no tcp_connect entries
+      (core.py:914). The last is met by 25 measurements on its own but
+      fires on 0 in OONI's code order, because those 25 return earlier
+      as anomalies.
   - (Superseded by ADR-0018, 2026-11-23: OONI's two date-consistency
     checks are now rows GEN-F and GEN-O below. Receive time comes from
     the archive hour in source_file, or from measurement_uid fetched from

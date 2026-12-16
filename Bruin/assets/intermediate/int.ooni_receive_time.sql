@@ -76,6 +76,19 @@ custom_checks:
       FROM `{{ var.project_id }}.int.ooni_receive_time`
       WHERE bucket_start IS NULL
     value: 0
+  - name: no_undetermined_date_rule_state
+    description: |
+      Audit Phase 1a, P1A-004 / TD-162 (2026-12-16). An UNDETERMINED row is
+      a band measurement with no usable measurement_uid: the archive hour
+      cannot decide OONI's date rules and the uid band seed
+      (int.ooni_measurement_uid_band_lookup) has no match for it, so it is
+      scored even if OONI would discard it. Refresh the uid band seed
+      before re-ingesting OONI data. Must stay 0.
+    query: |
+      SELECT COUNT(*)
+      FROM `{{ var.project_id }}.int.ooni_receive_time`
+      WHERE date_rule_state = 'UNDETERMINED'
+    value: 0
 
 columns:
   - name: measurement_id

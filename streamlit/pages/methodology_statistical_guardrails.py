@@ -353,6 +353,10 @@ st.warning("""
 A November 2026 re-check (ADR-0017) found that these 80 measurements had been explained against OONI's records but never excluded from CLIO's counts, and that CLIO's copy of OONI's discard rules was out of date. CLIO now applies OONI's current zero-accuracy rules at both measurement and observation level: 90 of the 361 TLS observations are excluded, and 271 remain classified BLOCKED.
 """)
 
+st.info("""
+**Psiphon verdicts differ from OONI's by design.** CLIO records a failed Psiphon bootstrap as FAILED (the tool couldn't connect), not as an anomaly. OONI's own scoring counts these as anomalies, so CLIO's Psiphon anomaly rate is lower than OONI's (zero in this data) by design.
+""")
+
 st.warning("""
 **OONI findings are attributed at Kenya-country grain from probe location
 alone (TD-95, Phase 0).** OONI's vantage point is the probe's own network

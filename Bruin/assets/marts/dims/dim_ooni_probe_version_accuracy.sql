@@ -84,7 +84,9 @@ description: |
 
   Seeded with every (test_name, test_version) combination observed live
   in Kenya's corpus as of 2026-08-15 (20 combinations across the 6 real
-  test types) so the LEFT JOIN in int.ooni_measurement_verdicts.sql can
+  test types) so the LEFT JOIN in int.ooni_measurement_verdicts_candidate.sql
+  (corrected 2026-12-16, P1A-008; int.ooni_measurement_verdicts.sql is a
+  SELECT * copy of that table) can
   distinguish three real states: SCORED (matched, reviewed, not known-bad),
   DISCARDED_BAD_PROBE_VERSION (matched, known-bad), and UNKNOWN_VERSION (no
   match at all -- a test_version this table has never seen, including any
@@ -112,7 +114,7 @@ columns:
       - name: not_null
   - name: is_known_bad_version
     type: boolean
-    description: TRUE where a sourced OONI rule discards every measurement of this version (only signal 0.2.0 today); FALSE otherwise, which means no such rule was found, not that the version was verified clean.
+    description: TRUE where a sourced OONI rule discards every measurement of this version (only signal 0.2.0); FALSE otherwise, which means no such rule was found, not that the version was verified clean. Since ADR-0017 the TRUE row is reached by no measurement (every signal 0.2.0 measurement meets SIG-B3 or SIG-B4 first), so this table now only labels rows SCORED (matched) or UNKNOWN_VERSION (unmatched) in int.ooni_measurement_verdicts_candidate.
     checks:
       - name: not_null
 
