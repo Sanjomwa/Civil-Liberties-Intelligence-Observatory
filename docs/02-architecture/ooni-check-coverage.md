@@ -65,11 +65,11 @@ The grid is generated from the `@bruin` headers in `Bruin/assets/` and the tests
 | features (daily and weekly signals) | `features.ooni_coverage_weekly` | Auto | Auto | No check | No check | Auto | No check |
 | features (daily and weekly signals) | `features.ooni_weekly_signals` | Auto | No check | Auto | Auto | Auto | No check |
 | features (daily and weekly signals) | `features.protocol_daily_signals` | Auto | Auto | Auto | No check | Auto | No check |
-| intelligence (relationships between protocols over time) | `intelligence.protocol_lag_relationships` | Auto | Auto | No check | No check | Auto | No check |
-| intelligence (relationships between protocols over time) | `intelligence.protocol_relationships` | Auto | Auto | No check | No check | Auto | No check |
-| intelligence (relationships between protocols over time) | `intelligence.protocol_signal_regimes` | Auto | Auto | No check | No check | Auto | No check |
+| intelligence (relationships between protocols over time) | `intelligence.protocol_lag_relationships` | Auto | Auto | Auto | No check | Auto | No check |
+| intelligence (relationships between protocols over time) | `intelligence.protocol_relationships` | Auto | Auto | Auto | No check | Auto | No check |
+| intelligence (relationships between protocols over time) | `intelligence.protocol_signal_regimes` | Auto | Auto | Auto | No check | Auto | No check |
 | reporting (summary tables) | `reporting.asn_behavior_profile_mart` | Auto | Auto | Auto | No check | Auto | No check |
-| reporting (summary tables) | `reporting.mart_protocol_interference_trends` | Auto | Auto | No check | No check | Auto | No check |
+| reporting (summary tables) | `reporting.mart_protocol_interference_trends` | Auto | Auto | Auto | No check | Auto | No check |
 | reporting (summary tables) | `reporting.ooni_data_freshness` | Auto | Auto | No check | No check | Auto | No check |
 
 ## Limitations

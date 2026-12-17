@@ -260,20 +260,37 @@ with tab_regime:
         max_stress=("protocol_stress_score", "max"),
         avg_obs_volume=("observation_volume", "mean"),
     )
-    _quiet_protocols = _protocol_volume_stats.index[
-        _protocol_volume_stats["max_stress"].fillna(0) <= 0.01
-    ].tolist()
+    # TD-188: TCP's stress score is NULL (no blocking state measurable), so
+    # it is kept out of the quiet-protocol caption and gets its own.
+    _quiet_protocols = [
+        p for p in _protocol_volume_stats.index[
+            _protocol_volume_stats["max_stress"].fillna(0) <= 0.01
+        ].tolist()
+        if p != "tcp"
+    ]
+
+    if "tcp" in _protocol_volume_stats.index:
+        st.caption(
+            "TCP is shown as 'no blocking state measurable'. In this data a "
+            "TCP-level block can only appear as a timeout, and a timeout is "
+            "recorded as a connection failure, not as a blocking signal, so "
+            "this layer cannot register interference. It is not evidence "
+            "that TCP was unaffected."
+        )
 
     if _quiet_protocols:
         _quiet_str = ", ".join(p.upper() for p in _quiet_protocols)
+        _single = len(_quiet_protocols) == 1
+        _quiet_verb = "shows" if _single else "show"
+        _quiet_be = "is" if _single else "are"
         _volume_desc = "; ".join(
             f"{protocol.upper()}: {row['avg_obs_volume']:.0f} obs/day"
             for protocol, row in _protocol_volume_stats.iterrows()
         )
         st.caption(
-            f"**Coverage check for {_quiet_str}:** {_quiet_str} show a "
+            f"**Coverage check for {_quiet_str}:** {_quiet_str} {_quiet_verb} a "
             f"protocol_stress_score of essentially 0 across this entire date "
-            f"range and are classified NORMAL_RANGE on nearly every day as a "
+            f"range and {_quiet_be} classified NORMAL_RANGE on nearly every day as a "
             f"result. This is not a sparse-coverage artifact -- average daily "
             f"observation volume in this range is {_volume_desc}, so "
             f"{_quiet_str}'s coverage is comparable to or higher than the "

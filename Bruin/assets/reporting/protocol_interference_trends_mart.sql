@@ -46,8 +46,23 @@ description: |
   and per-app rates in marts.fact_protocol_blocking_summary /
   reporting.mart_pressure_attribution_ooni_daily.
 
+  v7 (TD-188, 2026-12-17): follows intelligence.protocol_signal_regimes v4.
+  - ONSET_FROM_FLAT_BASELINE rows count as elevated observations (an onset
+    is an elevation from a flat baseline).
+  - ISOLATED_SIGNAL rows count in none of the elevated, severe or
+    insufficient buckets.
+  - NO_BLOCKING_STATE_MEASURABLE rows are counted per family as
+    obs_not_measurable. When every family on a date x protocol is wholly
+    not measurable (today: every TCP date), protocol_state is
+    NO_BLOCKING_STATE_MEASURABLE, trend_state NOT_MEASURABLE,
+    confidence_level NOT_APPLICABLE and regime_confidence NULL;
+    state_driving_family is the highest-volume family.
+  - NOT_APPLICABLE confidence counts as neither HIGH nor MEDIUM in
+    family_confidence_level, as before.
+
 depends:
   - features.protocol_daily_signals
+  - features.validate_protocol_daily_signals
   - intelligence.protocol_signal_regimes
   - marts.dim_dates
 
@@ -166,8 +181,18 @@ regime_family_agg AS (
       )
     ) AS obs_insufficient,
     SUM(IF(protocol_state = 'SEVERE_ELEVATION', observation_count, 0)) AS obs_severe,
-    SUM(IF(protocol_state = 'ELEVATED', observation_count, 0)) AS obs_elevated,
+    -- TD-188 (v7): an onset is an elevation from a flat baseline.
+    -- ISOLATED_SIGNAL is in none of these buckets.
+    SUM(
+      IF(
+        protocol_state IN ('ELEVATED', 'ONSET_FROM_FLAT_BASELINE'),
+        observation_count,
+        0
+      )
+    ) AS obs_elevated,
     SUM(IF(protocol_state = 'BELOW_BASELINE', observation_count, 0)) AS obs_below_baseline,
+    SUM(IF(protocol_state = 'NO_BLOCKING_STATE_MEASURABLE', observation_count, 0))
+      AS obs_not_measurable,
     SUM(IF(confidence_level = 'HIGH', observation_count, 0)) AS obs_conf_high,
     SUM(IF(confidence_level = 'MEDIUM', observation_count, 0)) AS obs_conf_medium,
     SUM(IF(regime_confidence IS NOT NULL, regime_confidence * observation_count, 0))
@@ -191,6 +216,7 @@ regime_family AS (
     SAFE_DIVIDE(a.obs_severe, NULLIF(a.obs_total, 0)) AS severe_share,
     SAFE_DIVIDE(a.obs_elevated, NULLIF(a.obs_total, 0)) AS elevated_share,
     SAFE_DIVIDE(a.obs_below_baseline, NULLIF(a.obs_total, 0)) AS below_baseline_share,
+    SAFE_DIVIDE(a.obs_not_measurable, NULLIF(a.obs_total, 0)) AS not_measurable_share,
     SAFE_DIVIDE(
       a.regime_confidence_weighted_sum,
       NULLIF(a.regime_confidence_obs, 0)
@@ -223,6 +249,8 @@ regime_daily_agg AS (
     MAX(elevated_share) AS elevated_obs_share,
     MAX(below_baseline_share) AS below_baseline_share_max,
     MIN(insufficient_share) AS insufficient_obs_share,
+    -- TD-188 (v7): 1 only when every family is wholly not measurable.
+    MIN(not_measurable_share) AS not_measurable_share_min,
     ARRAY_AGG(
       STRUCT(test_family, family_confidence_level, family_regime_confidence)
       ORDER BY severe_share DESC, obs_total DESC LIMIT 1
@@ -253,6 +281,8 @@ regime_daily AS (
     a.severe_obs_share,
     a.elevated_obs_share,
     CASE
+      WHEN a.not_measurable_share_min >= 1.0
+        THEN 'NO_BLOCKING_STATE_MEASURABLE'
       WHEN a.severe_obs_share >= t.severe_obs_share_min
         THEN 'SEVERE_ELEVATION'
       WHEN a.elevated_obs_share >= t.elevated_obs_share_min
@@ -264,6 +294,8 @@ regime_daily AS (
       ELSE 'NORMAL_RANGE'
     END AS protocol_state,
     CASE
+      WHEN a.not_measurable_share_min >= 1.0
+        THEN a.by_volume.test_family
       WHEN a.severe_obs_share >= t.severe_obs_share_min
         THEN a.by_severe.test_family
       WHEN a.elevated_obs_share >= t.elevated_obs_share_min
@@ -275,6 +307,8 @@ regime_daily AS (
       ELSE a.by_volume.test_family
     END AS state_driving_family,
     CASE
+      WHEN a.not_measurable_share_min >= 1.0
+        THEN 'NOT_APPLICABLE'
       WHEN a.severe_obs_share >= t.severe_obs_share_min
         THEN a.by_severe.family_confidence_level
       WHEN a.elevated_obs_share >= t.elevated_obs_share_min
@@ -286,6 +320,8 @@ regime_daily AS (
       ELSE a.by_volume.family_confidence_level
     END AS confidence_level,
     CASE
+      WHEN a.not_measurable_share_min >= 1.0
+        THEN CAST(NULL AS FLOAT64)
       WHEN a.severe_obs_share >= t.severe_obs_share_min
         THEN a.by_severe.family_regime_confidence
       WHEN a.elevated_obs_share >= t.elevated_obs_share_min
@@ -325,13 +361,14 @@ SELECT
   f.sparse_window_feature_rows,
   f.zero_variance_feature_rows,
   CASE
+    WHEN r.protocol_state = 'NO_BLOCKING_STATE_MEASURABLE' THEN 'NOT_MEASURABLE'
     WHEN r.protocol_state = 'SEVERE_ELEVATION' THEN 'CRITICAL_PROTOCOL_SHIFT'
     WHEN r.protocol_state = 'ELEVATED' THEN 'HIGH_PROTOCOL_ANOMALY'
     WHEN r.protocol_state = 'INSUFFICIENT_DATA' THEN 'INSUFFICIENT_DATA'
     WHEN r.protocol_state = 'BELOW_BASELINE' THEN 'BELOW_BASELINE'
     ELSE 'NORMAL'
   END AS trend_state,
-  'protocol_interference_trends_mart_v6' AS reporting_version,
+  'protocol_interference_trends_mart_v7' AS reporting_version,
   f.feature_version,
   r.intelligence_version,
   CURRENT_TIMESTAMP() AS snapshot_at

@@ -15,6 +15,27 @@ description: |
   v3: effective baseline stddev (30d/90d sample with floor); NULL-safe
   GREATEST for BigQuery; zero_variance_flag only for flat-empirical + deviating day.
 
+  v4 (TD-188, 2026-12-17):
+  - A baseline stddev at or below rate_equality_tolerance (1e-9) counts as
+    zero, both in the effective stddev and in zero_variance_flag.
+    STDDEV_SAMP of identical values can return about 1e-17, which defeated
+    the `= 0` tests and the 90-day fallback.
+  - zero_variance_flag also needs at least 2 prior days in the 30-day
+    window; with one prior day both stddevs are NULL, and a single point is
+    not a flat history.
+  - New onset_from_flat_flag: zero_variance_flag with signal_rate above
+    the 30-day baseline, the typical first day of a block. Scored as
+    ONSET_FROM_FLAT_BASELINE in intelligence.protocol_signal_regimes.
+  - New blocking_signal_events (COUNTIF(is_blocking_signal)), read by the
+    regimes' minimum of 3 blocking-signal observations for ELEVATED/SEVERE.
+  - New messaging_timeout_unknown_events and unknown_rate_for_flags. For
+    test_family = 'messaging', HTTP and DNS timeouts (UNKNOWN upstream) no
+    longer count towards high_unknown_flag or the unknown term of
+    sample_quality_score: during an app block they are the block itself.
+    unknown_rate is unchanged.
+  - Descriptions of down_events, http_error_events and
+    tls_handshake_failure_events corrected; their values are unchanged.
+
 depends:
   - marts.fact_ooni_censorship_signals
   - marts.dim_censorship_confidence
@@ -73,12 +94,18 @@ columns:
   - name: blocked_events
     type: integer
     description: Observations with result_state BLOCKED.
+  - name: blocking_signal_events
+    type: integer
+    description: Observations with is_blocking_signal TRUE (v4). The count intelligence.protocol_signal_regimes requires at least 3 of before a day can be labelled ELEVATED or SEVERE_ELEVATION.
   - name: down_events
     type: integer
-    description: Observations with result_state DOWN (NXDOMAIN or timeout).
+    description: Observations with result_state DOWN. DOWN is a DNS NXDOMAIN or a TCP/TLS timeout; DNS and HTTP timeouts are UNKNOWN upstream and are counted in unknown_events, not here.
   - name: unknown_events
     type: integer
     description: Observations with result_state UNKNOWN.
+  - name: messaging_timeout_unknown_events
+    type: integer
+    description: For test_family 'messaging' only (0 otherwise), observations with result_state UNKNOWN and blocking_detail dns.generic_timeout_error or http.generic_timeout_error (v4). Subtracted from unknown_events in unknown_rate_for_flags.
   - name: dns_bogon_events
     type: integer
     description: Observations with blocking_detail dns.bogon or dns.bogon_probe_reported (a bogon answer, or the probe's own bogon verdict).
@@ -96,13 +123,13 @@ columns:
     description: Observations with blocking_detail tls.rst (connection reset during the TLS handshake).
   - name: tls_handshake_failure_events
     type: integer
-    description: Observations with a tls.* blocking_detail other than tls.ok and tls.rst.
+    description: Observations with a tls.* blocking_detail other than tls.ok and tls.rst. Includes tls.timeout, which is DOWN upstream, not BLOCKED.
   - name: http_451_events
     type: integer
     description: Observations with blocking_detail http.451 (HTTP 451, unavailable for legal reasons).
   - name: http_error_events
     type: integer
-    description: Observations with an http.* blocking_detail other than http.ok and http.451.
+    description: Observations with an http.* blocking_detail other than http.ok and http.451. Counts every such label, including HTTP status responses classified OK upstream, so it is not an error count.
   - name: avg_confidence_score
     type: float
     description: Mean observation confidence_score in the group (NULL scores count as 0), between 0 and 1.
@@ -127,6 +154,9 @@ columns:
   - name: unknown_rate
     type: float
     description: unknown_events divided by observation_count, between 0 and 1.
+  - name: unknown_rate_for_flags
+    type: float
+    description: (unknown_events minus messaging_timeout_unknown_events) divided by observation_count, between 0 and 1 (v4). The unknown share used by high_unknown_flag and sample_quality_score. Equal to unknown_rate except on messaging rows, where HTTP and DNS timeouts (UNKNOWN upstream) are excluded because during an app block they are the block itself, not missing evidence.
   - name: down_rate
     type: float
     description: down_events divided by observation_count, between 0 and 1.
@@ -156,7 +186,7 @@ columns:
     description: Number of prior days with a signal_rate within the 90-day window.
   - name: baseline_signal_stddev_effective
     type: float
-    description: Standard deviation used to scale the z-score. The 30-day value if non-zero, else the 90-day value if non-zero, else 0, but never below the floor of 0.0005.
+    description: Standard deviation used to scale the z-score. The 30-day value if above 1e-9, else the 90-day value if above 1e-9, else 0, but never below the floor of 0.0005.
   - name: signal_delta_30d
     type: float
     description: signal_rate minus baseline_signal_rate_30d. NULL when there is no 30-day baseline.
@@ -171,7 +201,7 @@ columns:
     description: measurement_count divided by a target of 30 measurements per day, capped at 1.
   - name: sample_quality_score
     type: float
-    description: Weighted sample-quality score capped at 1. 0.50 times coverage_score, plus 0.30 times observation_count over a target of 100 (capped at 1), plus 0.20 times (1 minus unknown_rate).
+    description: Weighted sample-quality score capped at 1. 0.50 times coverage_score, plus 0.30 times observation_count over a target of 100 (capped at 1), plus 0.20 times (1 minus unknown_rate_for_flags).
   - name: low_sample_flag
     type: boolean
     description: TRUE when measurement_count is below 5.
@@ -180,16 +210,19 @@ columns:
     description: TRUE when baseline_days_30d is below 7 (a NULL count counts as 0).
   - name: zero_variance_flag
     type: boolean
-    description: TRUE when both the 30-day and 90-day baseline standard deviations are 0 or NULL and signal_rate still differs from baseline_signal_rate_30d by more than 1e-9. A deviation measured against a flat history.
+    description: TRUE when there are at least 2 prior days in the 30-day window, both the 30-day and 90-day baseline standard deviations are NULL or at most 1e-9, and signal_rate still differs from baseline_signal_rate_30d by more than 1e-9. A deviation measured against a flat history.
+  - name: onset_from_flat_flag
+    type: boolean
+    description: TRUE when zero_variance_flag is TRUE and signal_rate is above baseline_signal_rate_30d by more than 1e-9 (v4). An upward deviation from a flat history, the typical first day of a block.
   - name: high_unknown_flag
     type: boolean
-    description: TRUE when unknown_rate is 0.50 or higher.
+    description: TRUE when unknown_rate_for_flags is 0.50 or higher (v4; was unknown_rate).
   - name: guardrail_config_json
     type: string
     description: JSON object recording the thresholds used for the flags and scores in this row (minimum measurements per day, minimum baseline days, targets, standard-deviation floor, equality tolerance).
   - name: feature_version
     type: string
-    description: Version label of the feature logic, 'protocol_daily_signals_v3'.
+    description: Version label of the feature logic, 'protocol_daily_signals_v4'.
   - name: computed_at
     type: timestamp
     description: Time this table was built (UTC).
@@ -283,8 +316,19 @@ daily_observation_features AS (
     COUNT(DISTINCT observation_id) AS distinct_observation_count,
     COUNTIF(result_state = 'OK') AS ok_events,
     COUNTIF(result_state = 'BLOCKED') AS blocked_events,
+    COUNTIF(is_blocking_signal) AS blocking_signal_events,
     COUNTIF(result_state = 'DOWN') AS down_events,
     COUNTIF(result_state = 'UNKNOWN') AS unknown_events,
+    -- TD-188 (v4): HTTP and DNS timeouts are UNKNOWN upstream. In app tests
+    -- (test_family 'messaging') they are what a block looks like, so they
+    -- are counted here and taken out of unknown_rate_for_flags. These two
+    -- labels are the only UNKNOWN timeout labels in
+    -- marts.fact_ooni_censorship_signals (checked 2026-12-17).
+    COUNTIF(
+      test_family = 'messaging'
+      AND result_state = 'UNKNOWN'
+      AND blocking_detail IN ('dns.generic_timeout_error', 'http.generic_timeout_error')
+    ) AS messaging_timeout_unknown_events,
     -- TD-55 (2026-07-06): 'dns.bogon_probe_reported' is the probe
     -- engine's own bogon verdict (answers discarded by the probe, so the
     -- upstream answer-regex path can't label it 'dns.bogon'). Both are
@@ -385,8 +429,10 @@ daily_features AS (
     o.distinct_observation_count,
     o.ok_events,
     o.blocked_events,
+    o.blocking_signal_events,
     o.down_events,
     o.unknown_events,
+    o.messaging_timeout_unknown_events,
     o.dns_bogon_events,
     o.dns_nxdomain_events,
     o.tcp_reset_events,
@@ -403,6 +449,10 @@ daily_features AS (
     o.blocked_rate_observation_weighted,
     m.blocked_rate_measurement_weighted,
     o.unknown_rate,
+    SAFE_DIVIDE(
+      o.unknown_events - o.messaging_timeout_unknown_events,
+      o.observation_count
+    ) AS unknown_rate_for_flags,
     o.down_rate,
     o.confidence_weighted_interference,
     o.confidence_weighted_interference AS signal_rate
@@ -436,13 +486,28 @@ with_baselines AS (
     )
 ),
 
+-- TD-188 (v4): a stddev at or below rate_equality_tolerance counts as zero.
+-- STDDEV_SAMP of identical values can return about 1e-17 rather than 0.
 with_effective_variance AS (
   SELECT
     b.*,
     GREATEST(
-      COALESCE(NULLIF(b.baseline_signal_stddev_30d, 0), NULLIF(b.baseline_signal_stddev_90d, 0), 0),
+      COALESCE(
+        IF(b.baseline_signal_stddev_30d > t.rate_equality_tolerance, b.baseline_signal_stddev_30d, NULL),
+        IF(b.baseline_signal_stddev_90d > t.rate_equality_tolerance, b.baseline_signal_stddev_90d, NULL),
+        0
+      ),
       t.baseline_stddev_floor
-    ) AS baseline_signal_stddev_effective
+    ) AS baseline_signal_stddev_effective,
+    -- A deviating day against a flat history. Needs at least 2 prior days
+    -- in the 30-day window: with one prior day both stddevs are NULL, and
+    -- a single point is not a flat history.
+    (
+      COALESCE(b.baseline_days_30d, 0) >= 2
+      AND COALESCE(b.baseline_signal_stddev_30d, 0) <= t.rate_equality_tolerance
+      AND COALESCE(b.baseline_signal_stddev_90d, 0) <= t.rate_equality_tolerance
+      AND ABS(b.signal_rate - COALESCE(b.baseline_signal_rate_30d, b.signal_rate)) > t.rate_equality_tolerance
+    ) AS zero_variance_flag
   FROM with_baselines AS b
   CROSS JOIN feature_thresholds AS t
 )
@@ -467,8 +532,10 @@ SELECT
   distinct_observation_count,
   ok_events,
   blocked_events,
+  blocking_signal_events,
   down_events,
   unknown_events,
+  messaging_timeout_unknown_events,
   dns_bogon_events,
   dns_nxdomain_events,
   tcp_reset_events,
@@ -485,6 +552,7 @@ SELECT
   blocked_rate_observation_weighted,
   blocked_rate_measurement_weighted,
   unknown_rate,
+  unknown_rate_for_flags,
   down_rate,
   confidence_weighted_interference,
   signal_rate,
@@ -509,16 +577,16 @@ SELECT
     1.0,
     0.50 * LEAST(1.0, SAFE_DIVIDE(measurement_count, target_measurements_per_day))
       + 0.30 * LEAST(1.0, SAFE_DIVIDE(observation_count, target_observations_per_day))
-      + 0.20 * (1.0 - COALESCE(unknown_rate, 0.0))
+      + 0.20 * (1.0 - COALESCE(unknown_rate_for_flags, 0.0))
   ) AS sample_quality_score,
   measurement_count < min_measurements_per_day AS low_sample_flag,
   COALESCE(baseline_days_30d, 0) < min_baseline_days_30d AS sparse_window_flag,
+  zero_variance_flag,
   (
-    (COALESCE(baseline_signal_stddev_30d, 0) = 0 OR baseline_signal_stddev_30d IS NULL)
-    AND (COALESCE(baseline_signal_stddev_90d, 0) = 0 OR baseline_signal_stddev_90d IS NULL)
-    AND ABS(signal_rate - COALESCE(baseline_signal_rate_30d, signal_rate)) > rate_equality_tolerance
-  ) AS zero_variance_flag,
-  COALESCE(unknown_rate, 0.0) >= 0.50 AS high_unknown_flag,
+    zero_variance_flag
+    AND signal_rate > baseline_signal_rate_30d + rate_equality_tolerance
+  ) AS onset_from_flat_flag,
+  COALESCE(unknown_rate_for_flags, 0.0) >= 0.50 AS high_unknown_flag,
   TO_JSON_STRING(STRUCT(
     min_measurements_per_day,
     min_baseline_days_30d,
@@ -527,7 +595,7 @@ SELECT
     baseline_stddev_floor,
     rate_equality_tolerance
   )) AS guardrail_config_json,
-  'protocol_daily_signals_v3' AS feature_version,
+  'protocol_daily_signals_v4' AS feature_version,
   CURRENT_TIMESTAMP() AS computed_at
 FROM with_effective_variance
 CROSS JOIN feature_thresholds;

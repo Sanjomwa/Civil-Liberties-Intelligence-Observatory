@@ -78,12 +78,21 @@ PRESSURE_LEVELS = {
 # PROTOCOL STATES
 # ============================================================
 
+# TD-188 (2026-12-17): three states added by protocol_signal_regimes v4.
+# ONSET_FROM_FLAT_BASELINE sits in ELEVATED's amber family (an onset is an
+# elevation from a flat baseline). ISOLATED_SIGNAL is a desaturated amber:
+# a large z-score on too few observations, so muted rather than alarming.
+# NO_BLOCKING_STATE_MEASURABLE (every TCP row) is the neutral gray used for
+# "no reading", never the NORMAL_RANGE green.
 PROTOCOL_STATES = {
     "NORMAL_RANGE": "#2FA36B",
     "BELOW_BASELINE": "#5B8DEF",
+    "ISOLATED_SIGNAL": "#9C8A5E",
     "ELEVATED": "#F0B34A",
+    "ONSET_FROM_FLAT_BASELINE": "#EF9F27",
     "SEVERE_ELEVATION": "#E8593C",
     "INSUFFICIENT_DATA": "#6B7280",
+    "NO_BLOCKING_STATE_MEASURABLE": "#6B7280",
 }
 
 
@@ -96,6 +105,8 @@ CONFIDENCE_LEVELS = {
     "MEDIUM": "#F0B34A",
     "LOW": "#E8593C",
     "INSUFFICIENT_DATA": "#6B7280",
+    # TD-188: TCP rows, where no blocking state is measurable.
+    "NOT_APPLICABLE": "#6B7280",
 }
 
 

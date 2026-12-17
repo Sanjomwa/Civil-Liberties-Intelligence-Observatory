@@ -97,10 +97,19 @@ of `signal_rate` (`baseline_signal_rate_30d`, computed in
 no decay or weighting term applied to older vs. more recent days anywhere in
 this calculation.
 
-This prevents:
-
-- false alerts from isolated spikes
-- static threshold bias
+This avoids static threshold bias. The trailing mean is compared against a
+floor-protected spread, so on a series that is normally zero even one
+blocked observation can produce a large z-score. To stop isolated
+observations from reading as elevated, one network's day (a single ASN)
+needs at least 3 blocking-signal observations before it can be labelled
+ELEVATED or SEVERE; a network's day with a large z-score and fewer is
+labelled ISOLATED_SIGNAL. The count is per network, not pooled across
+networks. The first
+day a normally flat series rises is labelled ONSET_FROM_FLAT_BASELINE
+(medium confidence) rather than discarded. TCP is labelled 'no blocking
+state measurable'. For app tests, HTTP and DNS timeouts are not counted as
+unknown evidence when judging confidence, because during an app block they
+are the block itself.
 """)
 
 st.divider()
@@ -150,13 +159,15 @@ rules = pd.DataFrame({
         "Minimum rolling observations",
         "Zero variance rejection",
         "Sparse baseline rejection",
-        "Low sample suppression"
+        "Low sample suppression",
+        "Minimum blocking-signal observations for ELEVATED / SEVERE"
     ],
     "Threshold": [
         "18+ observations",
         "stddev > 0",
         "7+ baseline days (min_baseline_days_30d, protocol_daily_signals.sql)",
-        "5+ measurements/day (min_measurements_per_day, protocol_daily_signals.sql)"
+        "5+ measurements/day (min_measurements_per_day, protocol_daily_signals.sql)",
+        "3+ blocking-signal observations on one network's day (min_blocking_signals_for_elevation, protocol_signal_regimes.sql); fewer gives ISOLATED_SIGNAL"
     ]
 })
 
@@ -191,14 +202,20 @@ regimes = pd.DataFrame({
         "ELEVATED",
         "SEVERE_ELEVATION",
         "INSUFFICIENT_DATA",
-        "BELOW_BASELINE"
+        "BELOW_BASELINE",
+        "ONSET_FROM_FLAT_BASELINE",
+        "ISOLATED_SIGNAL",
+        "NO_BLOCKING_STATE_MEASURABLE"
     ],
     "Meaning": [
         "Anomaly rate within its normal range",
         "Anomaly rate moderately above baseline",
         "Anomaly rate strongly above baseline",
         "Evidence too sparse",
-        "Anomaly rate below baseline"
+        "Anomaly rate below baseline",
+        "First day a normally flat series rises, with 3+ blocking-signal observations (medium confidence)",
+        "Large z-score resting on fewer than 3 blocking-signal observations (low confidence)",
+        "TCP: a block can only appear as a timeout, recorded as a connection failure, so this layer cannot register interference"
     ]
 })
 

@@ -15,12 +15,45 @@ description: |
   Grain:
   country x measurement_date x protocol x test_family x ASN
 
-  Statistical validity is explicitly enforced to prevent sparse, null,
-  zero-variance, or corrupted feature-layer states from leaking into
-  regime classification.
+  Statistical validity: statistically_valid is FALSE for TCP rows, and for
+  rows that are sparse, low-sample, zero-variance or have a NULL z-score.
+  guarded_signal_zscore_30d is NULL on every row that is not valid. The z
+  thresholds act on signal_zscore_30d, scaled by a floor-protected stddev
+  (0.0005), so on a series that is normally zero even one blocked
+  observation gives a large z; the guards below keep such rows out of
+  ELEVATED and SEVERE_ELEVATION.
+
+  protocol_state (first match wins; baseline_divergence_state uses the
+  same first seven labels, then its own divergence bands):
+  - NO_BLOCKING_STATE_MEASURABLE: every TCP row. In this data a TCP-level
+    block can only appear as a timeout, which is recorded as DOWN, not as a
+    blocking signal, so this layer cannot register interference. Not
+    evidence that TCP was unaffected. Confidence NOT_APPLICABLE.
+  - INSUFFICIENT_BASELINE: fewer than 7 baseline days in the 30-day window.
+  - LOW_SAMPLE: fewer than 5 measurements on the day.
+  - ONSET_FROM_FLAT_BASELINE: the day rises from a flat history
+    (onset_from_flat_flag) with at least 3 blocking-signal observations.
+    The typical first day of a block. Confidence MEDIUM. Not statistically
+    valid (no spread to scale against), but scored.
+  - ISOLATED_SIGNAL: a rise from a flat history, or z >= 2, resting on
+    fewer than 3 blocking-signal observations. Confidence LOW; stress
+    capped at 40.
+  - ZERO_VARIANCE: a downward deviation from a flat history.
+  - INVALID_STATISTICS: no z-score.
+  - SEVERE_ELEVATION (z >= 3), ELEVATED (z >= 2), BELOW_BASELINE
+    (z <= -2), NORMAL_RANGE.
+
+  v4 (TD-188, 2026-12-17): added NO_BLOCKING_STATE_MEASURABLE,
+  ONSET_FROM_FLAT_BASELINE, ISOLATED_SIGNAL and the guardrail
+  min_blocking_signals_for_elevation = 3. Confidence, regime_confidence,
+  stress and warning flags are derived from the final protocol_state, so a
+  sparse or low-sample row never takes the onset or isolated values.
+  regime_id's hash suffix changed to v4, so every regime_id changed; no
+  asset joins on regime_id.
 
 depends:
   - features.protocol_daily_signals
+  - features.validate_protocol_daily_signals
 
 materialization:
   type: table
@@ -46,7 +79,8 @@ guardrails AS (
     2.0 AS elevated_zscore_threshold,
     3.0 AS severe_zscore_threshold,
     4.0 AS confidence_cap_zscore,
-    5.0 AS stress_score_cap_zscore
+    5.0 AS stress_score_cap_zscore,
+    3 AS min_blocking_signals_for_elevation
 ),
 
 validated AS (
@@ -54,6 +88,7 @@ validated AS (
     f.*,
 
     CASE
+      WHEN protocol = 'tcp' THEN FALSE
       WHEN sparse_window_flag THEN FALSE
       WHEN low_sample_flag THEN FALSE
       WHEN zero_variance_flag THEN FALSE
@@ -64,9 +99,37 @@ validated AS (
   FROM features f
 ),
 
-scored AS (
+stated AS (
   SELECT
     v.*,
+    g.*,
+
+    CASE
+      WHEN protocol = 'tcp' THEN 'NO_BLOCKING_STATE_MEASURABLE'
+      WHEN sparse_window_flag THEN 'INSUFFICIENT_BASELINE'
+      WHEN low_sample_flag THEN 'LOW_SAMPLE'
+      WHEN onset_from_flat_flag
+           AND blocking_signal_events >= min_blocking_signals_for_elevation
+        THEN 'ONSET_FROM_FLAT_BASELINE'
+      WHEN onset_from_flat_flag THEN 'ISOLATED_SIGNAL'
+      WHEN zero_variance_flag THEN 'ZERO_VARIANCE'
+      WHEN signal_zscore_30d IS NULL THEN 'INVALID_STATISTICS'
+      WHEN signal_zscore_30d >= elevated_zscore_threshold
+           AND blocking_signal_events < min_blocking_signals_for_elevation
+        THEN 'ISOLATED_SIGNAL'
+      WHEN signal_zscore_30d >= severe_zscore_threshold THEN 'SEVERE_ELEVATION'
+      WHEN signal_zscore_30d >= elevated_zscore_threshold THEN 'ELEVATED'
+      WHEN signal_zscore_30d <= -elevated_zscore_threshold THEN 'BELOW_BASELINE'
+      ELSE 'NORMAL_RANGE'
+    END AS protocol_state
+
+  FROM validated v
+  CROSS JOIN guardrails g
+),
+
+scored AS (
+  SELECT
+    s.*,
 
     CASE
       WHEN statistically_valid THEN signal_zscore_30d
@@ -74,7 +137,16 @@ scored AS (
     END AS guarded_signal_zscore_30d,
 
     CASE
-      WHEN statistically_valid THEN
+      WHEN protocol_state = 'NO_BLOCKING_STATE_MEASURABLE' THEN NULL
+      WHEN protocol_state = 'ISOLATED_SIGNAL' THEN
+        LEAST(
+          100.0 * elevated_zscore_threshold / stress_score_cap_zscore,
+          100.0 * SAFE_DIVIDE(
+            ABS(signal_zscore_30d),
+            stress_score_cap_zscore
+          )
+        )
+      WHEN protocol_state = 'ONSET_FROM_FLAT_BASELINE' OR statistically_valid THEN
         LEAST(
           100.0,
           100.0 * SAFE_DIVIDE(
@@ -85,22 +157,17 @@ scored AS (
       ELSE NULL
     END AS protocol_stress_score,
 
+    -- The first seven protocol_state labels carry over unchanged.
     CASE
-      WHEN sparse_window_flag THEN 'INSUFFICIENT_BASELINE'
-      WHEN low_sample_flag THEN 'LOW_SAMPLE'
-      WHEN zero_variance_flag THEN 'ZERO_VARIANCE'
-      WHEN signal_zscore_30d IS NULL THEN 'INVALID_STATISTICS'
-      WHEN signal_zscore_30d >= severe_zscore_threshold THEN 'SEVERE_ELEVATION'
-      WHEN signal_zscore_30d >= elevated_zscore_threshold THEN 'ELEVATED'
-      WHEN signal_zscore_30d <= -elevated_zscore_threshold THEN 'BELOW_BASELINE'
-      ELSE 'NORMAL_RANGE'
-    END AS protocol_state,
-
-    CASE
-      WHEN sparse_window_flag THEN 'INSUFFICIENT_BASELINE'
-      WHEN low_sample_flag THEN 'LOW_SAMPLE'
-      WHEN zero_variance_flag THEN 'ZERO_VARIANCE'
-      WHEN signal_zscore_30d IS NULL THEN 'INVALID_STATISTICS'
+      WHEN protocol_state IN (
+        'NO_BLOCKING_STATE_MEASURABLE',
+        'INSUFFICIENT_BASELINE',
+        'LOW_SAMPLE',
+        'ONSET_FROM_FLAT_BASELINE',
+        'ISOLATED_SIGNAL',
+        'ZERO_VARIANCE',
+        'INVALID_STATISTICS'
+      ) THEN protocol_state
       WHEN ABS(signal_zscore_30d) >= 3 THEN 'HIGH_DIVERGENCE'
       WHEN ABS(signal_zscore_30d) >= 2 THEN 'MODERATE_DIVERGENCE'
       WHEN ABS(signal_zscore_30d) >= 1 THEN 'LOW_DIVERGENCE'
@@ -108,6 +175,9 @@ scored AS (
     END AS baseline_divergence_state,
 
     CASE
+      WHEN protocol_state = 'NO_BLOCKING_STATE_MEASURABLE' THEN 'NOT_APPLICABLE'
+      WHEN protocol_state = 'ONSET_FROM_FLAT_BASELINE' THEN 'MEDIUM'
+      WHEN protocol_state = 'ISOLATED_SIGNAL' THEN 'LOW'
       WHEN sparse_window_flag THEN 'LOW'
       WHEN low_sample_flag THEN 'LOW'
       WHEN zero_variance_flag THEN 'LOW'
@@ -123,6 +193,22 @@ scored AS (
     END AS confidence_level,
 
     CASE
+      WHEN protocol_state = 'NO_BLOCKING_STATE_MEASURABLE' THEN NULL
+      WHEN protocol_state = 'ONSET_FROM_FLAT_BASELINE' THEN 0.50
+      WHEN protocol_state = 'ISOLATED_SIGNAL' THEN
+        IF(
+          signal_zscore_30d IS NULL,
+          0.20,
+          LEAST(
+            0.25,
+            LEAST(
+              1.0,
+              (ABS(signal_zscore_30d) / confidence_cap_zscore)
+              * sample_quality_score
+              * coverage_score
+            )
+          )
+        )
       WHEN sparse_window_flag THEN 0.10
       WHEN low_sample_flag THEN 0.20
       WHEN zero_variance_flag THEN 0.15
@@ -145,12 +231,12 @@ scored AS (
         elevated_zscore_threshold,
         severe_zscore_threshold,
         confidence_cap_zscore,
-        stress_score_cap_zscore
+        stress_score_cap_zscore,
+        min_blocking_signals_for_elevation
       )
     ) AS intelligence_guardrail_config_json
 
-  FROM validated v
-  CROSS JOIN guardrails
+  FROM stated s
 )
 
 SELECT
@@ -160,7 +246,7 @@ SELECT
     protocol,'|',
     test_family,'|',
     asn,
-    '|protocol_signal_regimes_v3'
+    '|protocol_signal_regimes_v4'
   ))) AS regime_id,
 
   measurement_date,
@@ -172,6 +258,7 @@ SELECT
 
   measurement_count,
   observation_count,
+  blocking_signal_events,
 
   signal_rate,
   confidence_weighted_interference,
@@ -200,15 +287,19 @@ SELECT
   low_sample_flag,
   sparse_window_flag,
   zero_variance_flag,
+  onset_from_flat_flag,
   high_unknown_flag,
 
   ARRAY_TO_STRING(
     ARRAY(
       SELECT warning
       FROM UNNEST([
+        IF(protocol_state = 'NO_BLOCKING_STATE_MEASURABLE','NO_BLOCKING_STATE_MEASURABLE',NULL),
         IF(low_sample_flag,'LOW_SAMPLE',NULL),
         IF(sparse_window_flag,'SPARSE_WINDOW',NULL),
         IF(zero_variance_flag,'ZERO_VARIANCE',NULL),
+        IF(protocol_state = 'ONSET_FROM_FLAT_BASELINE','ONSET_FROM_FLAT_BASELINE',NULL),
+        IF(protocol_state = 'ISOLATED_SIGNAL','ISOLATED_SIGNAL',NULL),
         IF(signal_zscore_30d IS NULL,'INVALID_STATISTICS',NULL),
         IF(high_unknown_flag,'HIGH_UNKNOWN_RATE',NULL)
       ]) warning
@@ -219,7 +310,7 @@ SELECT
 
   intelligence_guardrail_config_json,
 
-  'protocol_signal_regimes_v3' AS intelligence_version,
+  'protocol_signal_regimes_v4' AS intelligence_version,
   CURRENT_TIMESTAMP() AS computed_at
 
 FROM scored;

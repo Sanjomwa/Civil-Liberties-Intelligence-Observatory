@@ -15,6 +15,23 @@ description: |
   This table combines protocol regime classification with the strongest
   observed protocol-to-protocol lag relationship.
 
+  v2 (TD-188, 2026-12-17): intelligence_state, first match wins:
+  - NOT_MEASURABLE: protocol_state NO_BLOCKING_STATE_MEASURABLE (TCP).
+  - INSUFFICIENT_DATA: LOW_SAMPLE, INSUFFICIENT_BASELINE, ZERO_VARIANCE,
+    INVALID_STATISTICS. (v1 listed SPARSE_WINDOW and ZERO_VARIANCE_BASELINE,
+    which intelligence.protocol_signal_regimes never emits, so ZERO_VARIANCE
+    and INVALID_STATISTICS rows fell through to NO_ACTIVE_ESCALATION or
+    COUPLED_WITH_OTHER_PROTOCOL.)
+  - COUPLED_PROTOCOL_ESCALATION / ISOLATED_PROTOCOL_ESCALATION:
+    SEVERE_ELEVATION, ELEVATED or ONSET_FROM_FLAT_BASELINE, coupled when the
+    strongest relationship is STRONG_POSITIVE or MODERATE_POSITIVE.
+  - BELOW_BASELINE, then COUPLED_WITH_OTHER_PROTOCOL / NO_ACTIVE_ESCALATION.
+    ISOLATED_SIGNAL is not escalation and lands here, like NORMAL_RANGE.
+  final_confidence_level is NOT_APPLICABLE whenever the regime's
+  confidence_level is (TCP), whatever the relationship score. The
+  protocol_relationship_id hash suffix is now v2, so every id changed; no
+  asset joins on it. Relationships themselves are computed as before.
+
 depends:
   - intelligence.protocol_signal_regimes
   - intelligence.protocol_lag_relationships
@@ -74,7 +91,7 @@ SELECT
     CAST(r.measurement_date AS STRING), '|',
     r.protocol, '|',
     r.test_family, '|',
-    r.asn, '|protocol_relationships_v1'
+    r.asn, '|protocol_relationships_v2'
   ))) AS protocol_relationship_id,
   r.measurement_date,
   r.country,
@@ -101,6 +118,7 @@ SELECT
   COALESCE(b.strongest_lag_direction, 'NONE') AS strongest_lag_direction,
   b.strongest_relationship_confidence_score,
   CASE
+    WHEN r.confidence_level = 'NOT_APPLICABLE' THEN 'NOT_APPLICABLE'
     WHEN r.confidence_level = 'LOW' THEN 'LOW'
     WHEN b.strongest_relationship_confidence_score IS NULL THEN r.confidence_level
     WHEN b.strongest_relationship_confidence_score >= 0.75 AND r.confidence_level = 'HIGH' THEN 'HIGH'
@@ -113,11 +131,12 @@ SELECT
       + 0.40 * COALESCE(b.strongest_relationship_confidence_score, 0.0)
   ) AS final_confidence_score,
   CASE
-    WHEN r.protocol_state IN ('LOW_SAMPLE', 'SPARSE_WINDOW', 'ZERO_VARIANCE_BASELINE', 'INSUFFICIENT_BASELINE') THEN 'INSUFFICIENT_DATA'
-    WHEN r.protocol_state IN ('SEVERE_ELEVATION', 'ELEVATED')
+    WHEN r.protocol_state = 'NO_BLOCKING_STATE_MEASURABLE' THEN 'NOT_MEASURABLE'
+    WHEN r.protocol_state IN ('LOW_SAMPLE', 'INSUFFICIENT_BASELINE', 'ZERO_VARIANCE', 'INVALID_STATISTICS') THEN 'INSUFFICIENT_DATA'
+    WHEN r.protocol_state IN ('SEVERE_ELEVATION', 'ELEVATED', 'ONSET_FROM_FLAT_BASELINE')
       AND COALESCE(b.strongest_relationship_state, '') IN ('STRONG_POSITIVE', 'MODERATE_POSITIVE')
       THEN 'COUPLED_PROTOCOL_ESCALATION'
-    WHEN r.protocol_state IN ('SEVERE_ELEVATION', 'ELEVATED')
+    WHEN r.protocol_state IN ('SEVERE_ELEVATION', 'ELEVATED', 'ONSET_FROM_FLAT_BASELINE')
       THEN 'ISOLATED_PROTOCOL_ESCALATION'
     WHEN r.protocol_state = 'BELOW_BASELINE' THEN 'BELOW_BASELINE'
     WHEN COALESCE(b.strongest_relationship_state, '') IN ('STRONG_POSITIVE', 'MODERATE_POSITIVE')
@@ -125,7 +144,7 @@ SELECT
     ELSE 'NO_ACTIVE_ESCALATION'
   END AS intelligence_state,
   r.statistical_warning_flags,
-  'protocol_relationships_v1' AS intelligence_version,
+  'protocol_relationships_v2' AS intelligence_version,
   CURRENT_TIMESTAMP() AS computed_at
 FROM regimes AS r
 LEFT JOIN best_relationship AS b

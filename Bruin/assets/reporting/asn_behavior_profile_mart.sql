@@ -12,6 +12,7 @@ description: |
 
 depends:
   - features.protocol_daily_signals
+  - features.validate_protocol_daily_signals
   - intelligence.protocol_relationships
   - marts.dim_asn
 

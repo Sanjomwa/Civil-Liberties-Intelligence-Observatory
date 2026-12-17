@@ -25,6 +25,7 @@ _CONFIDENCE_ICONS = {
     "LOW": "!",
     "INSUFFICIENT_DATA": "?",
     "UNKNOWN": "?",
+    "NOT_APPLICABLE": "–",  # TD-188: TCP, no blocking state measurable
 }
 
 # TD-96 fix (2026-08-17): CRISIS (REGIME_STATES) and SEVERE (PRESSURE_LEVELS)
