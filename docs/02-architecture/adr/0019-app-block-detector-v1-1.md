@@ -1,6 +1,6 @@
 # ADR-0019: App-block detector v1.1 — exact median, measurable comparators, checked-period validation
 
-**Status:** Proposed, 2026-12-19. Accepted when the fix session's before-and-after figures are reviewed.
+**Status:** Accepted, 2026-12-19 (before-and-after figures reviewed: 0 flag and 0 app-specific-flag changes; Telegram's validation status unchanged).
 **Related:** ADR-0016 (the episode-based method and detector v1.0), TD-188 (audit Phase 1b-ii, findings P1B2-020 to P1B2-024), TD-184.
 
 ## Context

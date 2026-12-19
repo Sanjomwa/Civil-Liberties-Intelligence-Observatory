@@ -110,6 +110,8 @@ day a normally flat series rises is labelled ONSET_FROM_FLAT_BASELINE
 state measurable'. For app tests, HTTP and DNS timeouts are not counted as
 unknown evidence when judging confidence, because during an app block they
 are the block itself.
+
+For app tests, Telegram, WhatsApp and Signal are combined into one messaging series per protocol and network. A block on one app is therefore diluted by the other apps' measurements at that layer, strongly where the app is a small share: Telegram is about 3% of messaging DNS observations and about 19% of TLS. The weekly series on the National Stress Observatory and the app-block detector are computed per app and are not diluted this way.
 """)
 
 st.divider()
