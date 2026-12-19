@@ -89,8 +89,19 @@ st.caption(
     f"just relocating it."
 )
 
+def _version_or_none(value):
+    # feature_version and intelligence_version are nullable in the mart
+    # contract; the trust strip prints "—" for None, but pd.NA would raise
+    # in its `or` test and NaN would print "nan".
+    return None if pd.isna(value) else value
+
+
 render_trust_strip(
     reporting_version=latest_all_protocols.iloc[0]["reporting_version"],
+    feature_version=_version_or_none(latest_all_protocols.iloc[0]["feature_version"]),
+    intelligence_version=_version_or_none(
+        latest_all_protocols.iloc[0]["intelligence_version"]
+    ),
     snapshot_at=latest_all_protocols.iloc[0]["snapshot_at"],
     max_date=latest_date,
 )

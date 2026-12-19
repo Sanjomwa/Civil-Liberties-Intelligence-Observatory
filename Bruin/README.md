@@ -135,7 +135,7 @@ A plain-language entry point that states the platform's limits before any number
 
 ### National Stress Observatory
 
-OONI weekly anomalous and blocked rates per protocol (`features.ooni_weekly_signals`), shown side by side and never merged into one score. Its former ACLED-based composite pressure sections were removed in November 2026.
+OONI weekly anomalous and blocked rates per app test (`features.ooni_weekly_signals`), shown side by side and never merged into one score. Its former ACLED-based composite pressure sections were removed in November 2026.
 What it demonstrates
 A country-scale analytical overview built from governed feature marts.
 

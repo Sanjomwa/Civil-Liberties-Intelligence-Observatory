@@ -48,8 +48,8 @@ st.markdown("""
 Two independently-tracked OONI weekly series -- `anomalous_rate` (OONI's
 own ANOMALOUS verdict, `int.ooni_measurement_verdicts`) and
 `blocked_rate` (this pipeline's narrower BLOCKED classification,
-`int.ooni_experiment_results`) -- per protocol, at a Saturday-anchored
-weekly grain. Deliberately never merged into one score (ADR-0011): the
+`int.ooni_experiment_results`) -- per app test (`test_name`, e.g.
+telegram, whatsapp, signal), at a Saturday-anchored weekly grain. Deliberately never merged into one score (ADR-0011): the
 two series can and do disagree, and are shown side by side rather than
 blended.
 """)
@@ -65,7 +65,7 @@ if weekly_df.empty:
     )
 else:
     weekly_protocol = st.selectbox(
-        "Select protocol (test) for the weekly signal chart",
+        "Select app test for the weekly signal chart",
         sorted(weekly_df["test_name"].dropna().unique()),
         key="weekly_signal_protocol",
     )
@@ -103,6 +103,18 @@ else:
     st.plotly_chart(
         fig_weekly,
         use_container_width=True
+    )
+
+    st.caption(
+        "`anomalous_rate` is OONI's ANOMALOUS verdicts over all scored "
+        "measurements of the test, including FAILED ones (only dnscheck and "
+        "psiphon have any). `blocked_rate` is BLOCKED observations over every "
+        "observation of the test across all protocol layers, so for Telegram "
+        "a large share of the denominator is ordinary HTTP responses. From "
+        "16 December 2026 a connection reset on a plain http:// request "
+        "counts as BLOCKED, which raised Telegram's blocked counts for the "
+        "whole period. The two series use different units and are not "
+        "comparable on the same scale."
     )
 
     _n_weeks = len(wp_df)

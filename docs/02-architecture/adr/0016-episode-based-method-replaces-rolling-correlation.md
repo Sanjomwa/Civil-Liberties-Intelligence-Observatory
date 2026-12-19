@@ -1,5 +1,7 @@
 # ADR-0016: Replace the rolling OONI–pressure correlation with an episode-based method
 
+> **Note, 2026-12-19:** the detector is now v1.1; see [ADR-0019](0019-app-block-detector-v1-1.md). ADR-0019 also corrects two statements below: Signal has 4 flagged days of which 3 are app-specific (not 4 app-specific), and the 2024 Telegram block was flagged from 2024-11-05, not from its documented first day (2024-11-01).
+
 - **Status:** Accepted (2026-11-14). Steps 1–3 done for Kenya (2026-11-14). Regional design registered 2026-11-15 (see Step 4 notes).
 - **Date:** 2026-11-14
 - **Deciders:** Sam (sole owner)

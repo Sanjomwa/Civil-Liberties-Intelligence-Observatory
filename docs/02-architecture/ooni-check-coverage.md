@@ -5,7 +5,7 @@
 
 > **This page shows which checks exist, not whether the data passed them.** A filled cell means a check has been written for that part of the pipeline. "No check" means nothing checks it yet; it is not a failure. Check coverage is not a quality score.
 
-- **33 of 40** tables, views and lookup lists have automatic checks in at least three of the six dimensions.
+- **34 of 40** tables, views and lookup lists have automatic checks in at least three of the six dimensions.
 - **Accuracy:** 1 automatic, 10 by hand. These are different kinds of check (an independent recount, agreement with OONI's own scorer, tests against the live database), not independent proofs that a result is true.
 - **Timeliness:** 1 recorded, 0 checked automatically.
 - **Inventoried:** 40 tables, views and lookup lists, plus 2 scripts that fetch the data.
@@ -31,7 +31,7 @@ The grid is generated from the `@bruin` headers in `Bruin/assets/` and the tests
 |---|---|---|---|---|---|---|---|
 | ingest (scripts that fetch OONI data) | `load.ooni_to_gcs` | script: what it produces is checked in the next step |  |  |  |  |  |
 | ingest (scripts that fetch OONI data) | `raw.ooni_conflict_measurements` | script: what it produces is checked in the next step |  |  |  |  |  |
-| reference (fixed lookup lists) | `features.detector_validation_v1` | Auto | No check | No check | No check | No check | No check |
+| reference (fixed lookup lists) | `features.detector_validation_v1` | Auto | Auto | Auto | No check | No check | No check |
 | reference (fixed lookup lists) | `features.shutdown_episodes_v1_0` | Auto | Auto | No check | No check | No check | No check |
 | reference (fixed lookup lists) | `int.ooni_measurement_uid_band_lookup` | Auto | Auto | Auto | No check | No check | No check |
 | staging (fetched data, cleaned) | `stg.ooni_dns_observations` | Auto | Auto | No check | No check | Auto | No check |
@@ -62,7 +62,7 @@ The grid is generated from the `@bruin` headers in `Bruin/assets/` and the tests
 | marts (tables ready for analysis) | `marts.fact_ooni_censorship_signals` | Auto | Auto | Auto | By hand | Auto | No check |
 | marts (tables ready for analysis) | `marts.fact_protocol_blocking_summary` | Auto | Auto | No check | No check | Auto | No check |
 | features (daily and weekly signals) | `features.ooni_app_block_detector_daily` | Auto | No check | Auto | No check | Auto | No check |
-| features (daily and weekly signals) | `features.ooni_coverage_weekly` | Auto | Auto | No check | No check | Auto | No check |
+| features (daily and weekly signals) | `features.ooni_coverage_weekly` | Auto | Auto | Auto | No check | Auto | No check |
 | features (daily and weekly signals) | `features.ooni_weekly_signals` | Auto | No check | Auto | Auto | Auto | No check |
 | features (daily and weekly signals) | `features.protocol_daily_signals` | Auto | Auto | Auto | No check | Auto | No check |
 | intelligence (relationships between protocols over time) | `intelligence.protocol_lag_relationships` | Auto | Auto | Auto | No check | Auto | No check |

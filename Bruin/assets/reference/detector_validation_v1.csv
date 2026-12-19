@@ -1,2 +1,2 @@
 test_name,iso2,validation_status,checked_from,checked_to,evidence
-telegram,KE,checked_ke_2023_2025,2023-06-09,2025-06-30,"One run specified in advance flagged both documented exam-period Telegram blocks (KCSE 2023 and 2024) from their first day. Two events, not a detection rate."
+telegram,KE,checked_ke_2023_2025,2023-06-09,2025-06-30,"One run specified in advance (detector v1.0) flagged both documented exam-period Telegram blocks (KCSE 2023 and 2024): the 2023 block from its documented first day (2023-11-08), the 2024 block from 2024-11-05, four days after its earliest documented start (2024-11-01) and two days before the start in OONI's finding (2024-11-07). v1.1 reproduces these flags exactly (ADR-0019). Two events, not a detection rate."

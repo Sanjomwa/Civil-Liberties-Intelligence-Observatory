@@ -40,6 +40,22 @@ description: |
   The first and last weeks of the spine can be partial by calendar (the
   data need not start on a Monday or end on a Sunday).
 
+  Observed span (P1B2-018, 2026-12-19): because every combination gets
+  every week of the global spine, most zero rows lie before a
+  combination's first measured week or after its last (26,055 of 36,473
+  zero rows on 2026-12-19). in_observed_span is TRUE when week_start lies
+  between the first and last week in which that (country, test_name,
+  probe_asn) has any measurement, inclusive. A zero row outside the span
+  means the network was not yet, or no longer, measured for that test; a
+  zero row inside it can mean the network went silent.
+
+  Global spine (P1B2-019, documented only): the week spine and the set of
+  combinations are taken across all countries in the source. With one
+  country loaded this is the same as a per-country spine. With a second
+  country loaded, zeros would also appear for weeks outside a country's
+  own ingestion window; in_observed_span, computed per combination,
+  marks those as outside the span.
+
   No country filter and no country literal: the table groups by whatever
   country values the source holds.
 
@@ -98,6 +114,11 @@ columns:
   - name: last_date_in_week
     type: date
     description: Latest measurement_date in the week. NULL when there are no measurements.
+  - name: in_observed_span
+    type: boolean
+    description: TRUE when week_start lies between the first and last ISO week in which this country, test_name and probe_asn has any measurement, inclusive. A zero row outside the span means not yet, or no longer, measured here; a zero row inside it can mean the network went silent.
+    checks:
+      - name: not_null
 
 custom_checks:
   - name: one_row_per_country_test_asn_week
@@ -149,6 +170,18 @@ weekly AS (
         MAX(measurement_date) AS last_date_in_week
     FROM source
     GROUP BY country, test_name, probe_asn, week_start
+),
+
+-- P1B2-018: each combination's own first and last measured ISO week.
+observed_span AS (
+    SELECT
+        country,
+        test_name,
+        probe_asn,
+        MIN(week_start) AS first_active_week,
+        MAX(week_start) AS last_active_week
+    FROM weekly
+    GROUP BY country, test_name, probe_asn
 )
 
 SELECT
@@ -162,9 +195,14 @@ SELECT
     COALESCE(w.unscored_count, 0) AS unscored_count,
     COALESCE(w.days_with_measurements, 0) AS days_with_measurements,
     w.first_date_in_week,
-    w.last_date_in_week
+    w.last_date_in_week,
+    s.week_start BETWEEN sp.first_active_week AND sp.last_active_week AS in_observed_span
 FROM combinations AS c
 CROSS JOIN week_spine AS s
+JOIN observed_span AS sp
+    ON sp.country = c.country
+    AND sp.test_name = c.test_name
+    AND sp.probe_asn = c.probe_asn
 LEFT JOIN weekly AS w
     ON w.country = c.country
     AND w.test_name = c.test_name

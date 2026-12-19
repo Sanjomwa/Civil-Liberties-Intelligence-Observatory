@@ -24,3 +24,13 @@ columns:
     type: string
     checks:
       - name: not_null
+custom_checks:
+  - name: one_row_per_test_name_and_iso2
+    description: P1B2-023. Each (test_name, iso2) appears once, so the detector's join cannot duplicate rows. Must stay 0.
+    query: |
+      SELECT COUNT(*) FROM (
+        SELECT test_name, iso2
+        FROM `{{ var.project_id }}.features.detector_validation_v1`
+        GROUP BY 1, 2 HAVING COUNT(*) > 1
+      )
+    value: 0

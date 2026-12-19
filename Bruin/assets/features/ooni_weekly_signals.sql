@@ -9,10 +9,12 @@ tags:
   - ooni_weekly_aggregation
 
 description: |
-  Weekly OONI signal table, Saturday-anchored (DATE_TRUNC(measurement_date,
-  WEEK(SATURDAY)) -- the same anchor intelligence.acled_pressure_regimes
-  uses, verified live against that table before this was written, so any
-  future join lines up without a translation step).
+  Weekly OONI signal table. A week starts on Saturday:
+  week_start_date = DATE_TRUNC(measurement_date, WEEK(SATURDAY)). The
+  Saturday anchor was originally chosen to line up with ACLED's weekly
+  tables; those assets are archived, so the alignment is historical and
+  the anchor now stands on its own. It is not the ISO (Monday) week of
+  features.ooni_coverage_weekly.
 
   Grain: week_start_date x test_name.
 
@@ -42,38 +44,42 @@ description: |
   always ooni_verdict IS NULL (NOT_IMPLEMENTED, per int.ooni_measurement_
   verdicts_candidate's header) and has zero live rows in int.ooni_
   experiment_results (structural -- see the Phase 0 fixture's own note).
-  (3) A live re-derivation of Signal's ANOMALOUS rate over the FULL
-  scored-only denominator (ooni_verdict IS NOT NULL) gives 17.9%
-  (7,601/42,376), not the 15.1% figure (7,601/50,454, denominator
-  including the 8,078 DISCARDED_BAD_PROBE_VERSION rows) carried into this
-  session's own briefing -- the briefing's number was itself computed over
-  the wrong denominator. This asset's anomalous_total_scored deliberately
-  excludes NULL/NOT_IMPLEMENTED/DISCARDED rows, per this build's own Task
-  B spec, so it reproduces 17.9%, not 15.1%.
+  (3) anomalous_total_scored counts every non-NULL verdict, so NULL rows
+  (tor, NOT_IMPLEMENTED; rows discarded by the probe-accuracy gate) are
+  left out. Signal's ANOMALOUS rate over this denominator was 17.9% when
+  the asset was built; after ADR-0017 discarded signal test_version 0.2.4
+  it is about 1.0% over the whole period (362 of 35,095, checked
+  2026-12-19). Figures in this header are dated, not maintained.
 
-  BASELINE METHODOLOGY: reuses features.protocol_daily_signals' pattern
-  (unweighted trailing mean/stddev, sparse-data gating, effective-stddev
-  floor) but NOT its literal window-size constant. Window size (12
-  preceding weeks) is taken from features.acled_pressure_signals' own
-  weekly-grain baseline (protest_baseline_12w / violence_baseline_12w /
-  suppression_baseline_12w, w12 window) instead of reinterpreting
-  protocol_daily_signals' "30" as 30 preceding weeks -- 30 weekly periods
-  would span ~7 months, a materially different lookback character than
-  protocol_daily_signals' ~1-month daily window, whereas 12 weeks (~1
-  quarter) is this pipeline's own established weekly-grain precedent.
-  min_baseline_weeks_12w = 7 keeps protocol_daily_signals' sample-count
-  gate (a dimensionless "how many prior values before trusting mean/
-  stddev" bar that transfers regardless of grain) rather than acled_
-  pressure_signals' min_active_baseline_weeks = 4, because that 4
-  specifically gates weeks with NONZERO activity (a sparse-activity
-  concept), which does not apply here -- OONI's weekly volume in this
-  window is never legitimately zero (min observed: 35 scored signal
-  measurements in a week, out of 110 weeks total). min_measurements_
-  per_week = 5 is also kept from protocol_daily_signals for the same
-  dimensionless reason, but is expected to never fire live at this grain
-  (no ASN partition here, so weekly volumes are always in the hundreds to
-  hundreds of thousands) -- kept for structural consistency with the
-  house pattern, not because it is expected to bind.
+  DENOMINATOR (P1B2-014): anomalous_total_scored includes FAILED verdicts
+  (only dnscheck and psiphon have any). This differs from scored_count in
+  features.ooni_coverage_weekly (OK, ANOMALOUS or CONFIRMED only) and is
+  kept as it is.
+
+  BASELINE METHODOLOGY: unweighted trailing mean and stddev of the weekly
+  rate, a sample-count gate and an effective-stddev floor, the pattern of
+  features.protocol_daily_signals. The window is the 12 calendar weeks
+  before the current week (v2, 2026-12-19): RANGE BETWEEN 84 PRECEDING
+  AND 1 PRECEDING over UNIX_DATE(week_start_date), 84 = 12 x 7 days. v1
+  used ROWS BETWEEN 12 PRECEDING AND 1 PRECEDING, 12 rows, which reached
+  further back than 12 weeks for a series with missing weeks (signal has
+  2 gaps, the longest 56 days). For a series with no missing weeks the
+  two frames hold the same rows. 12 weeks (about a quarter) was chosen
+  over reinterpreting protocol_daily_signals' 30-day window as 30 weeks
+  (about 7 months); the choice originally followed ACLED's weekly
+  baselines, now archived. min_baseline_weeks = 7 is the sample-count
+  gate: fewer prior weeks in the window than that sets the sparse flag.
+  min_measurements_per_week = 5 sets the low-sample flag; it fires on one
+  row today (a signal week with 1 scored measurement, the lowest weekly
+  count in the table).
+
+  WHAT THE BASELINE CONTAINS (P1B2-013, P1B2-015): every prior week in
+  the window, at full weight, including low-sample weeks and weeks inside
+  a multi-week block. During a sustained block the block's own weeks
+  enter the baseline, so the z-scores fall while the rate stays high
+  (telegram, week of 2024-11-23: anomalous_rate 0.3947, z about 0.9).
+  This logic is kept; read a falling z during a high rate as baseline
+  contamination, not as the block easing.
 
   SAMPLE QUALITY: a coverage-only score (volume relative to a fixed
   target, LEAST-capped at 1.0), not a full replica of protocol_daily_
@@ -83,9 +89,10 @@ description: |
   applying it only to blocked_* would make the two series' quality scores
   inconsistent in what they measure. Both series use coverage only.
   Targets (200 scored measurements/week, 500 observations/week) are set
-  well below the observed medians (342-8,774 and correspondingly higher)
+  well below the observed medians (336-8,774 scored and 1,208-40,550
+  observations per week, 2026-12-19)
   so the score saturates at 1.0 for the large majority of real weeks and
-  only discounts genuinely thin ones (e.g. signal's 35-measurement week).
+  only discounts genuinely thin ones.
 
 depends:
   - int.ooni_measurement_verdicts
@@ -108,6 +115,36 @@ columns:
     type: string
     checks:
       - name: not_null
+  - name: anomalous_total_scored
+    type: integer
+    description: Measurements of the test in the week with any non-NULL ooni_verdict (OK, CONFIRMED, ANOMALOUS or FAILED). Includes FAILED (only dnscheck and psiphon have any), unlike scored_count in features.ooni_coverage_weekly. Denominator of anomalous_rate.
+  - name: anomalous_rate
+    type: float
+    description: anomalous_count / anomalous_total_scored. OONI's ANOMALOUS verdicts over all scored measurements of the test in the week, FAILED included.
+  - name: anomalous_zscore_12w
+    type: float
+    description: (anomalous_rate - mean of the rate over the 12 calendar weeks before this one) / effective stddev. The baseline includes every prior week in the window, low-sample weeks and weeks inside a multi-week block included, so during a sustained block the z falls while the rate stays high.
+  - name: anomalous_sparse_baseline_flag
+    type: boolean
+    description: TRUE when fewer than 7 prior weeks with an anomalous_rate fall in the 12-calendar-week window. The z-score is then not reliable.
+  - name: anomalous_low_sample_flag
+    type: boolean
+    description: TRUE when anomalous_total_scored is below 5 (or missing). The week still enters later weeks' baselines at full weight.
+  - name: blocked_total_observations
+    type: integer
+    description: Observations of the test in the week in int.ooni_experiment_results, across every protocol layer (DNS, TCP, TLS, HTTP), excluding zero-accuracy measurements. Denominator of blocked_rate.
+  - name: blocked_rate
+    type: float
+    description: BLOCKED observations over all observations of the test across all protocol layers, so ordinary HTTP responses classified OK are part of the denominator. From 2026-12-16 a connection reset on a plain http:// request counts as BLOCKED, which raised blocked counts over the whole period.
+  - name: blocked_zscore_12w
+    type: float
+    description: (blocked_rate - mean of the rate over the 12 calendar weeks before this one) / effective stddev. Same baseline caveats as anomalous_zscore_12w.
+  - name: blocked_sparse_baseline_flag
+    type: boolean
+    description: TRUE when fewer than 7 prior weeks with a blocked_rate fall in the 12-calendar-week window.
+  - name: blocked_low_sample_flag
+    type: boolean
+    description: TRUE when blocked_total_observations is below 5 (or missing). The week still enters later weeks' baselines at full weight.
 
 custom_checks:
   - name: weekly_counts_match_independent_recount
@@ -188,10 +225,9 @@ anomalous_weekly AS (
   FROM `{{ var.project_id }}.int.ooni_measurement_verdicts`
   WHERE country = '{{ var.iso2 }}'
     -- Excludes NULL (NOT_IMPLEMENTED tor + DISCARDED_BAD_PROBE_VERSION
-    -- signal rows) -- see header for the 17.9% vs 15.1% denominator note.
-    -- ADR-0017 (2026-11-22): also DISCARDED_OONI_ZERO_ACCURACY rows, which
-    -- now include signal test_version 0.2.4, so the 17.9% figure above is
-    -- historical.
+    -- signal rows) -- see the header's denominator notes. ADR-0017
+    -- (2026-11-22): also DISCARDED_OONI_ZERO_ACCURACY rows, which now
+    -- include signal test_version 0.2.4. FAILED stays in (P1B2-014).
     AND ooni_verdict IS NOT NULL
   GROUP BY week_start_date, test_name
 ),
@@ -241,16 +277,20 @@ with_baselines AS (
     STDDEV_SAMP(blocked_rate) OVER blocked_12w AS blocked_baseline_stddev_12w,
     COUNT(blocked_rate) OVER blocked_12w AS blocked_baseline_weeks_12w
   FROM combined AS c
+  -- v2 (P1B2-012): calendar frame, the 12 weeks before this one.
+  -- 84 = baseline_window_weeks (12) x 7 days; BigQuery's RANGE frame needs
+  -- a literal, so change both together. The ORDER BY is in days, so a
+  -- missing week shortens the window instead of reaching further back.
   WINDOW
     anomalous_12w AS (
       PARTITION BY test_name
       ORDER BY UNIX_DATE(week_start_date)
-      ROWS BETWEEN 12 PRECEDING AND 1 PRECEDING
+      RANGE BETWEEN 84 PRECEDING AND 1 PRECEDING
     ),
     blocked_12w AS (
       PARTITION BY test_name
       ORDER BY UNIX_DATE(week_start_date)
-      ROWS BETWEEN 12 PRECEDING AND 1 PRECEDING
+      RANGE BETWEEN 84 PRECEDING AND 1 PRECEDING
     )
 ),
 
@@ -308,7 +348,7 @@ SELECT
     target_scored_measurements_per_week,
     target_observations_per_week
   )) AS guardrail_config_json,
-  'ooni_weekly_signals_v1' AS feature_version,
+  'ooni_weekly_signals_v2' AS feature_version,
   CURRENT_TIMESTAMP() AS computed_at
 FROM with_effective_variance
 CROSS JOIN thresholds;
