@@ -36,20 +36,40 @@ description: |
     The typical first day of a block. Confidence MEDIUM. Not statistically
     valid (no spread to scale against), but scored.
   - ISOLATED_SIGNAL: a rise from a flat history, or z >= 2, resting on
-    fewer than 3 blocking-signal observations. Confidence LOW; stress
-    capped at 40.
+    fewer than 3 blocking-signal observations. Confidence LOW; stress 40.
   - ZERO_VARIANCE: a downward deviation from a flat history.
-  - INVALID_STATISTICS: no z-score.
+  - INVALID_STATISTICS: no z-score. Unreachable with the current features
+    table (a NULL z-score needs a NULL baseline, which means no baseline
+    days, so INSUFFICIENT_BASELINE matches first); kept as a defensive
+    branch.
   - SEVERE_ELEVATION (z >= 3), ELEVATED (z >= 2), BELOW_BASELINE
     (z <= -2), NORMAL_RANGE.
 
+  protocol_stress_score (0-100) measures rises only:
+  100 * max(z, 0) / stress_score_cap_zscore, capped at 100, on statistically
+  valid rows. A drop, including every BELOW_BASELINE row, scores 0.
+  ONSET_FROM_FLAT_BASELINE carries a fixed 100 and ISOLATED_SIGNAL a fixed
+  40 (100 * elevated_zscore_threshold / stress_score_cap_zscore). These two
+  are fixed values, not scaled: their z-scores are scaled by the stddev
+  floor and are not comparable with other rows. TCP and other rows that are
+  not statistically valid have NULL stress.
+
   v4 (TD-188, 2026-12-17): added NO_BLOCKING_STATE_MEASURABLE,
   ONSET_FROM_FLAT_BASELINE, ISOLATED_SIGNAL and the guardrail
-  min_blocking_signals_for_elevation = 3. Confidence, regime_confidence,
-  stress and warning flags are derived from the final protocol_state, so a
-  sparse or low-sample row never takes the onset or isolated values.
-  regime_id's hash suffix changed to v4, so every regime_id changed; no
-  asset joins on regime_id.
+  min_blocking_signals_for_elevation = 3. Confidence, regime_confidence and
+  stress are keyed on the final protocol_state, so a sparse or low-sample
+  row never takes the onset or isolated values. statistical_warning_flags
+  lists the raw feature flags (LOW_SAMPLE, SPARSE_WINDOW, ZERO_VARIANCE,
+  INVALID_STATISTICS, HIGH_UNKNOWN_RATE), whatever the final state, plus
+  NO_BLOCKING_STATE_MEASURABLE, ONSET_FROM_FLAT_BASELINE and
+  ISOLATED_SIGNAL, which follow the final state; an onset row, for
+  example, also carries ZERO_VARIANCE.
+
+  v5 (TD-189, 2026-12-19): protocol_stress_score counts rises only (it used
+  ABS(z), so a drop scored like a rise), and the onset and isolated values
+  are written as the fixed values they were in practice. No state or
+  confidence column changed. regime_id's hash suffix changed to v5, so
+  every regime_id changed; no asset joins on regime_id.
 
 depends:
   - features.protocol_daily_signals
@@ -113,6 +133,8 @@ stated AS (
         THEN 'ONSET_FROM_FLAT_BASELINE'
       WHEN onset_from_flat_flag THEN 'ISOLATED_SIGNAL'
       WHEN zero_variance_flag THEN 'ZERO_VARIANCE'
+      -- Defensive: unreachable today. A NULL z-score needs a NULL baseline,
+      -- i.e. no baseline days, and sparse_window_flag has matched first.
       WHEN signal_zscore_30d IS NULL THEN 'INVALID_STATISTICS'
       WHEN signal_zscore_30d >= elevated_zscore_threshold
            AND blocking_signal_events < min_blocking_signals_for_elevation
@@ -136,21 +158,18 @@ scored AS (
       ELSE NULL
     END AS guarded_signal_zscore_30d,
 
+    -- v5: rises only. ONSET and ISOLATED are fixed values, not scaled:
+    -- their z-scores rest on the stddev floor.
     CASE
       WHEN protocol_state = 'NO_BLOCKING_STATE_MEASURABLE' THEN NULL
       WHEN protocol_state = 'ISOLATED_SIGNAL' THEN
-        LEAST(
-          100.0 * elevated_zscore_threshold / stress_score_cap_zscore,
-          100.0 * SAFE_DIVIDE(
-            ABS(signal_zscore_30d),
-            stress_score_cap_zscore
-          )
-        )
-      WHEN protocol_state = 'ONSET_FROM_FLAT_BASELINE' OR statistically_valid THEN
+        100.0 * elevated_zscore_threshold / stress_score_cap_zscore
+      WHEN protocol_state = 'ONSET_FROM_FLAT_BASELINE' THEN 100.0
+      WHEN statistically_valid THEN
         LEAST(
           100.0,
           100.0 * SAFE_DIVIDE(
-            ABS(signal_zscore_30d),
+            GREATEST(signal_zscore_30d, 0),
             stress_score_cap_zscore
           )
         )
@@ -246,7 +265,7 @@ SELECT
     protocol,'|',
     test_family,'|',
     asn,
-    '|protocol_signal_regimes_v4'
+    '|protocol_signal_regimes_v5'
   ))) AS regime_id,
 
   measurement_date,
@@ -310,7 +329,7 @@ SELECT
 
   intelligence_guardrail_config_json,
 
-  'protocol_signal_regimes_v4' AS intelligence_version,
+  'protocol_signal_regimes_v5' AS intelligence_version,
   CURRENT_TIMESTAMP() AS computed_at
 
 FROM scored;

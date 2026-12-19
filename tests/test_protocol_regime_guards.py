@@ -3,7 +3,7 @@
 Static checks of the SQL text (no BigQuery), plus a unit test of the
 features validator's failure path with a stub BigQuery client:
 
-- intelligence.protocol_signal_regimes (v4): TCP is labelled first;
+- intelligence.protocol_signal_regimes (v5 since TD-189): TCP is labelled first;
   sparse and low-sample come before onset/isolated; ONSET precedes
   ZERO_VARIANCE; ELEVATED/SEVERE need min_blocking_signals_for_elevation (3)
   blocking-signal observations; confidence is keyed on the final state.
@@ -11,7 +11,7 @@ features validator's failure path with a stub BigQuery client:
   days and uses the equality tolerance; high_unknown_flag reads
   unknown_rate_for_flags.
 - features.validate_protocol_daily_signals: hard failures raise.
-- reporting.mart_protocol_interference_trends (v7): NO_BLOCKING_STATE_MEASURABLE
+- reporting.mart_protocol_interference_trends (v8 since TD-189): NO_BLOCKING_STATE_MEASURABLE
   maps to trend_state NOT_MEASURABLE.
 - intelligence.protocol_relationships (v2): TCP maps to NOT_MEASURABLE and the
   insufficient list uses the state names regimes actually emits.
@@ -94,8 +94,8 @@ def test_regimes_confidence_keyed_on_final_state():
         "protocol_state = 'ISOLATED_SIGNAL' THEN 'LOW'",
     ]
     assert "min_blocking_signals_for_elevation" in sql.split("AS intelligence_guardrail_config_json")[0]
-    assert "'|protocol_signal_regimes_v4'" in sql
-    assert "'protocol_signal_regimes_v4' AS intelligence_version" in sql
+    assert "'|protocol_signal_regimes_v5'" in sql
+    assert "'protocol_signal_regimes_v5' AS intelligence_version" in sql
 
 
 def test_regimes_tcp_is_never_statistically_valid():
@@ -237,10 +237,17 @@ def test_trends_mart_maps_not_measurable():
     sql = _body(TRENDS_SQL)
     branches = _case_ending(sql, "trend_state")
     assert branches[0] == "r.protocol_state = 'NO_BLOCKING_STATE_MEASURABLE' THEN 'NOT_MEASURABLE'"
-    state = _case_ending(sql, "protocol_state")
+    # TD-189 (v8): the share-based state is share_state; protocol_state
+    # then splits escalated days by network count.
+    state = _case_ending(sql, "share_state")
     assert state[0] == "a.not_measurable_share_min >= 1.0 THEN 'NO_BLOCKING_STATE_MEASURABLE'"
-    assert "protocol_state IN ('ELEVATED', 'ONSET_FROM_FLAT_BASELINE')" in sql
-    assert "'protocol_interference_trends_mart_v7' AS reporting_version" in sql
+    # TD-189 (v8): onsets count as escalated (and so as elevated).
+    assert (
+        "protocol_state IN ( 'SEVERE_ELEVATION', 'ELEVATED', 'ONSET_FROM_FLAT_BASELINE' ) "
+        "AS is_escalated"
+    ) in sql
+    assert "SUM(IF(is_escalated, observation_count, 0)) AS obs_elevated" in sql
+    assert "'protocol_interference_trends_mart_v8' AS reporting_version" in sql
 
 
 # --------------------------------------------------------------------------

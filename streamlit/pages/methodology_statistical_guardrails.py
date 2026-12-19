@@ -111,6 +111,8 @@ state measurable'. For app tests, HTTP and DNS timeouts are not counted as
 unknown evidence when judging confidence, because during an app block they
 are the block itself.
 
+Nationally, a protocol-level shift needs two or more networks escalated on the same day in the same test family. The stress score measures rises only: a fall below baseline scores 0. A first rise from a flat history scores a fixed 100 and an isolated signal a fixed 40, because their z-scores are scaled by the floor and are not comparable.
+
 For app tests, Telegram, WhatsApp and Signal are combined into one messaging series per protocol and network. A block on one app is therefore diluted by the other apps' measurements at that layer, strongly where the app is a small share: Telegram is about 3% of messaging DNS observations and about 19% of TLS. The weekly series on the National Stress Observatory and the app-block detector are computed per app and are not diluted this way.
 """)
 
@@ -203,6 +205,7 @@ regimes = pd.DataFrame({
         "NORMAL_RANGE",
         "ELEVATED",
         "SEVERE_ELEVATION",
+        "SINGLE_NETWORK_ANOMALY",
         "INSUFFICIENT_DATA",
         "BELOW_BASELINE",
         "ONSET_FROM_FLAT_BASELINE",
@@ -213,6 +216,7 @@ regimes = pd.DataFrame({
         "Anomaly rate within its normal range",
         "Anomaly rate moderately above baseline",
         "Anomaly rate strongly above baseline",
+        "Exactly one network escalated on the day; not evidence of a protocol-wide change",
         "Evidence too sparse",
         "Anomaly rate below baseline",
         "First day a normally flat series rises, with 3+ blocking-signal observations (medium confidence)",

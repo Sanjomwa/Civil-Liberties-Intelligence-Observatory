@@ -89,6 +89,9 @@ PROTOCOL_STATES = {
     "BELOW_BASELINE": "#5B8DEF",
     "ISOLATED_SIGNAL": "#9C8A5E",
     "ELEVATED": "#F0B34A",
+    # TD-189: one escalated network only; a muted amber, distinct from
+    # ELEVATED and ISOLATED_SIGNAL.
+    "SINGLE_NETWORK_ANOMALY": "#C9A15A",
     "ONSET_FROM_FLAT_BASELINE": "#EF9F27",
     "SEVERE_ELEVATION": "#E8593C",
     "INSUFFICIENT_DATA": "#6B7280",

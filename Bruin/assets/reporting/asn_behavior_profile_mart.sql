@@ -14,6 +14,7 @@ depends:
   - features.protocol_daily_signals
   - features.validate_protocol_daily_signals
   - intelligence.protocol_relationships
+  - intelligence.validate_ooni_intelligence_contracts
   - marts.dim_asn
 
 materialization:

@@ -3,7 +3,6 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from components.kpis import metric_row
 from components.status import render_state_badge, render_confidence_badge
 from components.trust import render_trust_strip, attribution_footer
 from core.config import COUNTRY
@@ -29,6 +28,9 @@ def _ensure_protocol_intelligence_columns(df: pd.DataFrame) -> pd.DataFrame:
 
     defaults = {
         "protocol_state": "UNKNOWN",
+        "escalation_level": None,
+        "escalated_networks": pd.NA,
+        "measured_networks": pd.NA,
         "confidence_level": "UNKNOWN",
         "regime_confidence": pd.NA,
         "severe_obs_share": 0.0,
@@ -81,9 +83,12 @@ latest_all_protocols = df[df["date_key"] == latest_date]
 st.title("🔗 Protocol Intelligence")
 
 st.caption(
-    f"Protocol-level regime classification, anomaly pressure, and statistical "
-    f"confidence for OONI measurements in {COUNTRY} (data currently covers "
-    f"June 2023 – June 2025). Consolidates the former Protocol Regime Monitor "
+    f"Regime state, stress and statistical confidence by protocol for OONI "
+    f"measurements in {COUNTRY} (data currently covers June 2023 – June "
+    f"2025). A protocol-level shift needs two or more networks escalated on "
+    f"the same day. When only one network is escalated, the day is shown as "
+    f"a single-network anomaly: real at that network, but not evidence of a "
+    f"protocol-wide change. Consolidates the former Protocol Regime Monitor "
     f"and Protocol Stress Intelligence Observatory pages (TD-16) — both read "
     f"the same underlying mart; this page removes the duplication rather than "
     f"just relocating it."
@@ -108,24 +113,32 @@ render_trust_strip(
 
 st.divider()
 
-metric_row([
-    (
-        "Protocols Monitored",
-        f"{latest_all_protocols['protocol'].nunique()}",
+# TD-189: Critical Shifts and Elevated Protocols count protocol-level days
+# only (two or more escalated networks); single-network days are counted
+# separately.
+k1, k2, k3, k4, k5 = st.columns(5)
+k1.metric("Protocols Monitored", f"{latest_all_protocols['protocol'].nunique()}")
+k2.metric(
+    "Elevated Protocols",
+    f"{(latest_all_protocols['trend_state'] == 'HIGH_PROTOCOL_ANOMALY').sum()}",
+)
+k3.metric(
+    "Critical Shifts",
+    f"{(latest_all_protocols['trend_state'] == 'CRITICAL_PROTOCOL_SHIFT').sum()}",
+)
+k4.metric(
+    "Single-network anomalies",
+    f"{(latest_all_protocols['trend_state'] == 'SINGLE_NETWORK_ANOMALY').sum()}",
+)
+k5.metric(
+    "Mean regime confidence",
+    _format_number(latest_all_protocols["regime_confidence"].mean()),
+    help=(
+        "Average of the 0–1 regime_confidence score across protocols on the "
+        "latest date. It reflects effect size and sample quality, not the "
+        "confidence badge."
     ),
-    (
-        "Elevated Protocols",
-        f"{(latest_all_protocols['trend_state'] == 'HIGH_PROTOCOL_ANOMALY').sum()}",
-    ),
-    (
-        "Critical Shifts",
-        f"{(latest_all_protocols['trend_state'] == 'CRITICAL_PROTOCOL_SHIFT').sum()}",
-    ),
-    (
-        "Average Confidence",
-        _format_number(latest_all_protocols["regime_confidence"].mean()),
-    ),
-])
+)
 
 st.divider()
 
@@ -168,8 +181,8 @@ with tab_regime:
     st.markdown("""
     This heatmap shows protocol-level measurement anomalies over time across
     every monitored protocol at once. Higher intensity means OONI tests on
-    that protocol looked more anomalous compared to their own historical
-    baseline. Bright regions indicate elevated statistical anomaly for
+    that protocol rose further above their own historical baseline; a fall
+    below baseline scores 0. Bright regions indicate elevated statistical anomaly for
     that specific protocol -- this does not measure coordination or
     synchronization across protocols.
     """)
@@ -196,23 +209,44 @@ with tab_regime:
         "behavior, and confidence-adjusted reliability."
     )
 
-    fig_detail = go.Figure()
-    fig_detail.add_trace(go.Scatter(
-        x=protocol_df["date_key"],
-        y=protocol_df["protocol_stress_score"],
-        name="Stress Score",
-        line=dict(color="#E8593C", width=3),
-    ))
-    if "anomaly_score" in protocol_df.columns:
+    if protocol == "tcp":
+        # TD-188/189: TCP has no stress score and its anomaly score is 0 by
+        # construction, so a line at 0 would read as "no change measured".
+        st.caption(
+            "No stress or anomaly line for TCP: no blocking state is "
+            "measurable at this layer, so stress is not computed and the "
+            "anomaly score is 0 by construction."
+        )
+    else:
+        # TD-189: stress is 0–100; the anomaly score is an unbounded |z|, so
+        # each gets its own y-axis.
+        fig_detail = go.Figure()
         fig_detail.add_trace(go.Scatter(
             x=protocol_df["date_key"],
-            y=protocol_df["anomaly_score"],
-            name="Anomaly Score",
-            line=dict(color="#2EC4B6", dash="dash"),
+            y=protocol_df["protocol_stress_score"],
+            name="Stress score (0–100, left)",
+            line=dict(color="#E8593C", width=3),
         ))
-    apply_layout(fig_detail, f"{protocol} Stress & Anomaly")
-    fig_detail.update_layout(xaxis_title="Date", yaxis_title="Score")
-    st.plotly_chart(fig_detail, use_container_width=True)
+        if "anomaly_score" in protocol_df.columns:
+            fig_detail.add_trace(go.Scatter(
+                x=protocol_df["date_key"],
+                y=protocol_df["anomaly_score"],
+                name="Anomaly score (|z|, right)",
+                line=dict(color="#2EC4B6", dash="dash"),
+                yaxis="y2",
+            ))
+        apply_layout(fig_detail, f"{protocol} Stress & Anomaly")
+        fig_detail.update_layout(
+            xaxis_title="Date",
+            yaxis=dict(title="Stress score", range=[0, 100]),
+            yaxis2=dict(
+                title="Anomaly score (|z|)",
+                overlaying="y",
+                side="right",
+                showgrid=False,
+            ),
+        )
+        st.plotly_chart(fig_detail, use_container_width=True)
 
     fig_conf = go.Figure()
     fig_conf.add_trace(go.Bar(
@@ -235,8 +269,8 @@ with tab_regime:
 
     st.markdown(
         "Protocols ranked by their latest protocol stress score in the "
-        "selected date range — which protocol families' OONI tests looked "
-        "most anomalous against their own baseline. The data ends in June "
+        "selected date range — which protocol families' OONI tests rose "
+        "furthest above their own baseline. The data ends in June "
         "2025; this is not a current reading."
     )
 
@@ -245,7 +279,10 @@ with tab_regime:
         ranked[[
             "protocol",
             "protocol_state",
+            "escalation_level",
             "state_driving_family",
+            "escalated_networks",
+            "measured_networks",
             "protocol_stress_score",
             "regime_confidence",
             "severe_obs_share",
@@ -263,13 +300,15 @@ with tab_regime:
         "HTTP checks embedded in app-specific tests) triggered the protocol "
         "state. Shares are computed within each family's own volume, never "
         "pooled across families (TD-49) — a high-volume quiet family cannot "
-        "mask a small loud one, and confidence describes the driving "
-        "family's evidence."
+        "mask a small loud one. escalated_networks and measured_networks "
+        "count networks (ASNs) in the driving family; escalation_level keeps "
+        "the severe or elevated level on single-network days. On an "
+        "escalated or single-network day, stress and confidence come from "
+        "the escalated networks' own evidence."
     )
 
     _protocol_volume_stats = df.groupby("protocol").agg(
         max_stress=("protocol_stress_score", "max"),
-        avg_obs_volume=("observation_volume", "mean"),
     )
     # TD-188: TCP's stress score is NULL (no blocking state measurable), so
     # it is kept out of the quiet-protocol caption and gets its own.
@@ -289,27 +328,21 @@ with tab_regime:
             "that TCP was unaffected."
         )
 
-    if _quiet_protocols:
-        _quiet_str = ", ".join(p.upper() for p in _quiet_protocols)
-        _single = len(_quiet_protocols) == 1
-        _quiet_verb = "shows" if _single else "show"
-        _quiet_be = "is" if _single else "are"
-        _volume_desc = "; ".join(
-            f"{protocol.upper()}: {row['avg_obs_volume']:.0f} obs/day"
-            for protocol, row in _protocol_volume_stats.iterrows()
-        )
+    # TD-189 (P1C-020): state only what is computed for the selected range.
+    for _quiet in _quiet_protocols:
+        _q = df[df["protocol"] == _quiet]
+        _states = _q["protocol_state"].value_counts()
+        _normal = int(_states.get("NORMAL_RANGE", 0))
+        _insufficient = int(_states.get("INSUFFICIENT_DATA", 0))
+        _other = len(_q) - _normal - _insufficient
         st.caption(
-            f"**Coverage check for {_quiet_str}:** {_quiet_str} {_quiet_verb} a "
-            f"protocol_stress_score of essentially 0 across this entire date "
-            f"range and {_quiet_be} classified NORMAL_RANGE on nearly every day as a "
-            f"result. This is not a sparse-coverage artifact -- average daily "
-            f"observation volume in this range is {_volume_desc}, so "
-            f"{_quiet_str}'s coverage is comparable to or higher than the "
-            f"protocol(s) showing real signal. The near-universal 'normal' "
-            f"reading reflects an absence of measured anomalies at "
-            f"that protocol layer in this data, not sparse or missing "
-            f"coverage -- though it does not rule out blocking this "
-            f"layer's tests are simply not well-suited to detect."
+            f"**{_quiet.upper()} in this range:** maximum stress "
+            f"{_format_number(_protocol_volume_stats.loc[_quiet, 'max_stress'])} "
+            f"over {_q['date_key'].nunique()} days; NORMAL_RANGE on {_normal} "
+            f"days, INSUFFICIENT_DATA on {_insufficient}, other states on "
+            f"{_other}. A stress of 0 means no rise above baseline was "
+            f"measured at this layer; it does not rule out blocking that this "
+            f"layer's tests are not suited to detect."
         )
 
 with tab_reliability:
@@ -327,21 +360,25 @@ with tab_reliability:
 
     st.divider()
 
-    st.subheader("Observation Reliability Composition")
+    st.subheader("Shares behind the protocol state")
 
+    # TD-189 (P1C-020): the three shares come from different families (MAX,
+    # MAX, MIN), so they are separate lines, not a stack.
     fig_reliability = go.Figure()
     for column in ["severe_obs_share", "elevated_obs_share", "insufficient_obs_share"]:
         fig_reliability.add_trace(go.Scatter(
             x=protocol_df["date_key"],
-            y=protocol_df[column].fillna(0),
-            stackgroup="one",
+            y=protocol_df[column],
+            mode="lines",
             name=column,
         ))
-    apply_layout(fig_reliability, f"{protocol} Observation Reliability Composition")
+    apply_layout(fig_reliability, f"{protocol}: shares behind the protocol state")
+    fig_reliability.update_layout(xaxis_title="Date", yaxis_title="Share of observations")
     st.plotly_chart(fig_reliability, use_container_width=True)
-    st.info(
-        "Explains why protocol states were assigned. A high insufficient "
-        "share indicates sparse evidence."
+    st.caption(
+        "Severe and elevated shares are the highest share in any one test "
+        "family; the insufficient share is the lowest, so it is high only "
+        "when every family's evidence is sparse."
     )
 
     st.divider()
