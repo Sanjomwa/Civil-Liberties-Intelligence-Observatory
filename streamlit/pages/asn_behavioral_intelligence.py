@@ -69,11 +69,12 @@ def _vs_kenya_text(value):
 st.title("🛰️ Network Measurement Profiles (ASN)")
 
 st.warning(
-    "Scores on this page describe OONI measurements taken from probes on "
-    "each network: how often tests from those probes looked anomalous. They "
-    "do not show what a network operator did. Blocking seen from a network "
-    "can come from upstream or transit networks, or from the destination "
-    "service itself. The scores are experimental and have not been validated."
+    "Figures on this page describe OONI measurements taken from probes on "
+    "each network: how often those measurements carried a blocking signal. "
+    "They do not show what a network operator did. Blocking seen from a "
+    "network can come from upstream or transit networks, or from the "
+    "destination service itself. The figures are experimental and have not "
+    "been validated."
 )
 
 st.caption(f"""

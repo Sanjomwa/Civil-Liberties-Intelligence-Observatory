@@ -1,6 +1,6 @@
 # ADR-0020: ASN blocking-signal rate and retirement of coupling from the ASN page
 
-**Status:** Proposed, 2026-12-20 (to be accepted when the before-and-after figures are reviewed).
+**Status:** Accepted, 2026-12-20 (before-and-after figures reviewed by the maintainer).
 **Related:** TD-189 (audit Phase 1c, findings P1C-006, P1C-007, P1C-011, P1C-013, P1C-021 to P1C-024); TD-95 (the ASN is where probes measured from, not where interference happened); TD-166, TD-167 (ASN mart tie-breaks).
 
 ## Context

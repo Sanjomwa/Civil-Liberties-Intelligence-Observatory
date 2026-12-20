@@ -1,3 +1,5 @@
+from datetime import date
+
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -62,6 +64,60 @@ def _format_number(value, fallback: str = "N/A") -> str:
     return f"{float(value):.2f}"
 
 
+ESCALATED_PROTOCOL_STATES = ("SEVERE_ELEVATION", "ELEVATED")
+
+
+def _peak_stress(frame: pd.DataFrame):
+    """(value, date, protocol, state) of the highest non-NULL stress in frame.
+
+    Ties go to the earliest date, then the protocol name in alphabetical
+    order. Returns (None, None, None, None) when every stress is NULL.
+    """
+    scored = frame[frame["protocol_stress_score"].notna()]
+    if scored.empty:
+        return None, None, None, None
+    top = scored[scored["protocol_stress_score"] == scored["protocol_stress_score"].max()]
+    row = top.sort_values(["date_key", "protocol"]).iloc[0]
+    return (
+        float(row["protocol_stress_score"]),
+        pd.Timestamp(row["date_key"]).date(),
+        row["protocol"],
+        row["protocol_state"],
+    )
+
+
+def _range_text(frame: pd.DataFrame) -> str:
+    first = pd.Timestamp(frame["date_key"].min())
+    last = pd.Timestamp(frame["date_key"].max())
+    return f"{first:%d %b %Y} – {last:%d %b %Y}"
+
+
+def _protocol_ranking(frame: pd.DataFrame) -> pd.DataFrame:
+    """One row per protocol over the range, most escalated days first."""
+    rows = []
+    for name, part in frame.groupby("protocol"):
+        _value, peak_date, _p, _s = _peak_stress(part)
+        peak = part["protocol_stress_score"].max()
+        shift = int(part["protocol_state"].isin(ESCALATED_PROTOCOL_STATES).sum())
+        single = int((part["protocol_state"] == "SINGLE_NETWORK_ANOMALY").sum())
+        rows.append({
+            "protocol": name,
+            "protocol_level_shift_days": shift,
+            "single_network_days": single,
+            "escalated_days": shift + single,
+            "peak_stress": None if pd.isna(peak) else float(peak),
+            "peak_stress_date": peak_date,
+            "days_in_range": int(part["date_key"].nunique()),
+        })
+    ranking = pd.DataFrame(rows)
+    ranking["_null_last"] = ranking["peak_stress"].isna()
+    ranking = ranking.sort_values(
+        ["escalated_days", "_null_last", "peak_stress", "protocol"],
+        ascending=[False, True, False, True],
+    )
+    return ranking.drop(columns="_null_last").reset_index(drop=True)
+
+
 init_state()
 render_sidebar()
 
@@ -113,39 +169,37 @@ render_trust_strip(
 
 st.divider()
 
-# TD-189: Critical Shifts and Elevated Protocols count protocol-level days
-# only (two or more escalated networks); single-network days are counted
-# separately.
-# TD-189: these KPIs, the stress card and the state badge describe one
-# date only, so each label names it.
-latest_date_text = pd.Timestamp(latest_date).strftime("%d %b %Y")
+# Range summary: the KPIs count protocol-days over the selected range.
+st.caption(
+    f"Selected range: {_range_text(df)} ({df['date_key'].nunique()} days with "
+    f"data). Counts are protocol-days: one per date and protocol."
+)
 
-k1, k2, k3, k4, k5 = st.columns(5)
-k1.metric(
-    f"Protocols monitored on {latest_date_text}",
-    f"{latest_all_protocols['protocol'].nunique()}",
-)
+peak_value, peak_date, peak_protocol, peak_state = _peak_stress(df)
+
+k1, k2, k3, k4 = st.columns(4)
+k1.metric("Protocols monitored in range", f"{df['protocol'].nunique()}")
 k2.metric(
-    f"Elevated protocols on {latest_date_text}",
-    f"{(latest_all_protocols['trend_state'] == 'HIGH_PROTOCOL_ANOMALY').sum()}",
-)
-k3.metric(
-    f"Critical shifts on {latest_date_text}",
-    f"{(latest_all_protocols['trend_state'] == 'CRITICAL_PROTOCOL_SHIFT').sum()}",
-)
-k4.metric(
-    f"Single-network anomalies on {latest_date_text}",
-    f"{(latest_all_protocols['trend_state'] == 'SINGLE_NETWORK_ANOMALY').sum()}",
-)
-k5.metric(
-    f"Mean regime confidence on {latest_date_text}",
-    _format_number(latest_all_protocols["regime_confidence"].mean()),
+    "Protocol-level shift days in range",
+    f"{df['protocol_state'].isin(ESCALATED_PROTOCOL_STATES).sum()}",
     help=(
-        "Average of the 0–1 regime_confidence score across protocols on the "
-        "latest date. It reflects effect size and sample quality, not the "
-        "confidence badge."
+        "Days in the selected range when two or more networks were "
+        "escalated on the same protocol."
     ),
 )
+k3.metric(
+    "Single-network anomaly days in range",
+    f"{(df['protocol_state'] == 'SINGLE_NETWORK_ANOMALY').sum()}",
+    help=(
+        "Days when exactly one network was escalated: real at that network, "
+        "but not evidence of a protocol-wide change."
+    ),
+)
+k4.metric("Peak stress in range", _format_number(peak_value))
+if peak_value is not None:
+    st.caption(
+        f"Peak stress: {peak_protocol} on {peak_date:%d %b %Y} ({peak_state})."
+    )
 
 st.divider()
 
@@ -155,29 +209,104 @@ protocol = st.selectbox(
 )
 
 protocol_df = df[df["protocol"] == protocol].sort_values("date_key")
-latest_protocol = protocol_df.iloc[-1]
-protocol_date_text = pd.Timestamp(latest_protocol["date_key"]).strftime("%d %b %Y")
 
-c1, c2, c3 = st.columns(3)
+st.markdown("**Selected range**")
 
-c1.metric(
-    f"Stress on {protocol_date_text}",
-    _format_number(latest_protocol["protocol_stress_score"]),
+p_value, p_date, _p_protocol, p_state = _peak_stress(protocol_df)
+r1, r2 = st.columns(2)
+r1.metric("Peak stress in range", _format_number(p_value))
+r2.metric(
+    "Peak stress date",
+    "—" if p_date is None else f"{p_date:%d %b %Y}",
 )
+if p_date is not None:
+    r2.caption(f"State that day: {p_state}")
 
-with c2:
-    render_state_badge(
-        f"State on {protocol_date_text}",
-        latest_protocol["protocol_state"],
-        protocol_color(latest_protocol["protocol_state"]),
-    )
+state_counts_range = protocol_df["protocol_state"].value_counts()
+r3, r4, r5, r6 = st.columns(4)
+r3.metric(
+    "Protocol-level shift days",
+    f"{int(protocol_df['protocol_state'].isin(ESCALATED_PROTOCOL_STATES).sum())}",
+)
+r4.metric(
+    "Single-network anomaly days",
+    f"{int(state_counts_range.get('SINGLE_NETWORK_ANOMALY', 0))}",
+)
+r5.metric("Normal days", f"{int(state_counts_range.get('NORMAL_RANGE', 0))}")
+r6.metric(
+    "Insufficient-data days",
+    f"{int(state_counts_range.get('INSUFFICIENT_DATA', 0))}",
+)
+_listed_states = {
+    *ESCALATED_PROTOCOL_STATES,
+    "SINGLE_NETWORK_ANOMALY",
+    "NORMAL_RANGE",
+    "INSUFFICIENT_DATA",
+}
+_other_states = [
+    f"{state} {int(count)}"
+    for state, count in state_counts_range.items()
+    if state not in _listed_states
+]
+if _other_states:
+    st.caption(f"Other states in range: {', '.join(sorted(_other_states))}.")
 
-with c3:
-    render_confidence_badge(
-        "Confidence",
-        latest_protocol["confidence_level"],
-        confidence_color(latest_protocol["confidence_level"]),
+st.markdown("**Day view**")
+
+_dates = pd.to_datetime(df["date_key"]).dt.date
+first_day = _dates.min()
+last_day = _dates.max()
+_chosen = st.session_state.get("inspect_day")
+if not isinstance(_chosen, date) or not (first_day <= _chosen <= last_day):
+    st.session_state["inspect_day"] = last_day
+inspect_day = st.date_input(
+    "Day to inspect",
+    min_value=first_day,
+    max_value=last_day,
+    key="inspect_day",
+)
+day_text = f"{inspect_day:%d %b %Y}"
+
+day_df = df[_dates == inspect_day]
+day_match = day_df[day_df["protocol"] == protocol]
+
+if day_match.empty:
+    st.info(f"No data for {protocol} on {day_text}.")
+else:
+    day_row = day_match.iloc[0]
+    c1, c2, c3 = st.columns(3)
+    c1.metric(
+        f"Stress on {day_text}",
+        _format_number(day_row["protocol_stress_score"]),
     )
+    with c2:
+        render_state_badge(
+            f"State on {day_text}",
+            day_row["protocol_state"],
+            protocol_color(day_row["protocol_state"]),
+        )
+    with c3:
+        render_confidence_badge(
+            f"Confidence on {day_text}",
+            day_row["confidence_level"],
+            confidence_color(day_row["confidence_level"]),
+        )
+
+st.caption(f"All protocols on {day_text}")
+st.dataframe(
+    day_df[[
+        "protocol",
+        "protocol_state",
+        "escalation_level",
+        "escalated_networks",
+        "measured_networks",
+        "protocol_stress_score",
+        "confidence_level",
+        "state_driving_family",
+    ]].sort_values("protocol"),
+    hide_index=True,
+    use_container_width=True,
+)
 
 st.divider()
 
@@ -284,46 +413,27 @@ with tab_regime:
 
     st.divider()
 
-    st.subheader("Protocol Ranking (latest date in range)")
+    st.subheader("Protocol Ranking (selected range)")
 
     st.markdown(
-        "Protocols ranked by their latest protocol stress score in the "
-        "selected date range — which protocol families' OONI tests rose "
-        "furthest above their own baseline. The data ends in June "
-        "2025; this is not a current reading."
+        "Protocols ranked by how many days in the selected range they were "
+        "escalated (protocol-level shift days plus single-network anomaly "
+        "days), then by peak stress. The data ends in June 2025; this is "
+        "not a current reading."
     )
 
-    ranked = latest_all_protocols.sort_values("protocol_stress_score", ascending=False)
     st.dataframe(
-        ranked[[
-            "protocol",
-            "protocol_state",
-            "escalation_level",
-            "state_driving_family",
-            "escalated_networks",
-            "measured_networks",
-            "protocol_stress_score",
-            "regime_confidence",
-            "severe_obs_share",
-            "elevated_obs_share",
-            "insufficient_obs_share",
-            "sample_quality_score",
-        ]],
+        _protocol_ranking(df),
         use_container_width=True,
         hide_index=True,
     )
 
     st.caption(
-        "state_driving_family names which test family (dns = dedicated "
-        "dnscheck resolver testing; messaging / circumvention = DNS/TCP/TLS/"
-        "HTTP checks embedded in app-specific tests) triggered the protocol "
-        "state. Shares are computed within each family's own volume, never "
-        "pooled across families (TD-49) — a high-volume quiet family cannot "
-        "mask a small loud one. escalated_networks and measured_networks "
-        "count networks (ASNs) in the driving family; escalation_level keeps "
-        "the severe or elevated level on single-network days. On an "
-        "escalated or single-network day, stress and confidence come from "
-        "the escalated networks' own evidence."
+        "protocol_level_shift_days count days when two or more networks "
+        "were escalated on the protocol; single_network_days count days "
+        "when exactly one was. peak_stress is the highest daily stress in "
+        "the range (0–100, rises above baseline only). days_in_range is the "
+        "number of dates with data for the protocol."
     )
 
     _protocol_volume_stats = df.groupby("protocol").agg(
