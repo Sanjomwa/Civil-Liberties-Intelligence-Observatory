@@ -31,7 +31,7 @@ init_state()
 render_sidebar()
 
 
-st.title("National Stress Observatory")
+st.title("Weekly Signal by App")
 
 st.caption(f"OONI weekly network-measurement signal for {COUNTRY}")
 
@@ -45,8 +45,8 @@ st.divider()
 st.subheader("OONI Weekly Signal")
 
 st.markdown("""
-Two independently-tracked OONI weekly series -- `anomalous_rate` (OONI's
-own ANOMALOUS verdict, `int.ooni_measurement_verdicts`) and
+Two independently-tracked OONI weekly series -- `anomalous_rate` (CLIO's
+per-measurement verdict in OONI's vocabulary (ANOMALOUS), `int.ooni_measurement_verdicts`) and
 `blocked_rate` (this pipeline's narrower BLOCKED classification,
 `int.ooni_experiment_results`) -- per app test (`test_name`, e.g.
 telegram, whatsapp, signal), at a Saturday-anchored weekly grain. Deliberately never merged into one score (ADR-0011): the
@@ -79,7 +79,7 @@ else:
     fig_weekly.add_trace(go.Scatter(
         x=wp_df["week_start_date"],
         y=wp_df["anomalous_rate"],
-        name="Anomalous rate (OONI verdict)",
+        name="Anomalous rate (CLIO verdict, OONI vocabulary)",
         line=dict(color="#5B8DEF", width=2),
     ))
 
@@ -106,15 +106,21 @@ else:
     )
 
     st.caption(
-        "`anomalous_rate` is OONI's ANOMALOUS verdicts over all scored "
-        "measurements of the test, including FAILED ones (only dnscheck and "
-        "psiphon have any). `blocked_rate` is BLOCKED observations over every "
+        "`anomalous_rate` is CLIO's per-measurement verdict in OONI's "
+        "vocabulary (ANOMALOUS) over all scored measurements of the test, "
+        "including FAILED ones (only dnscheck and psiphon have any). It "
+        "differs from OONI's own verdict for Psiphon (failed bootstraps are "
+        "recorded as FAILED, so Psiphon's anomalous rate is 0) and Telegram "
+        "(flagged only when every endpoint failed; OONI flags about 0.8% more "
+        "measurements). `blocked_rate` is BLOCKED observations over every "
         "observation of the test across all protocol layers, so for Telegram "
-        "a large share of the denominator is ordinary HTTP responses. From "
-        "16 December 2026 a connection reset on a plain http:// request "
-        "counts as BLOCKED, which raised Telegram's blocked counts for the "
-        "whole period. The two series use different units and are not "
-        "comparable on the same scale."
+        "a large share of the denominator is ordinary HTTP responses. Rule "
+        "change (made 16 December 2026, applied to every week shown): a "
+        "connection reset on a plain http:// request now counts as BLOCKED. "
+        "This raised Telegram's blocked counts across 2023–2025. See "
+        "Methodology → Corrections and rule changes. The two series use "
+        "different units and are not comparable on the same scale. Each "
+        "point covers the seven days starting on the Saturday shown."
     )
 
     _n_weeks = len(wp_df)

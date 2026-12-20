@@ -43,7 +43,7 @@ latest = df.iloc[0]
 # measurements, not what an operator did.
 SCORE_BAND_LABELS = {
     "HIGH": "High (5× Kenya rate or more)",
-    "ELEVATED": "Elevated (2–5× Kenya rate)",
+    "ELEVATED": "Above average (2–5× Kenya rate)",
     "MODERATE": "Moderate (1–2× Kenya rate)",
     "LOW": "Low (below Kenya rate)",
     "INSUFFICIENT_EVIDENCE": "Insufficient evidence",
@@ -74,7 +74,13 @@ st.warning(
     "They do not show what a network operator did. Blocking seen from a "
     "network can come from upstream or transit networks, or from the "
     "destination service itself. The figures are experimental and have not "
-    "been validated."
+    "been validated. Do not use these figures to name or accuse a network "
+    "operator."
+)
+
+st.info(
+    "Lifetime figures (June 2023 – June 2025). The sidebar date filter does "
+    "not apply to this page."
 )
 
 st.caption(f"""
@@ -98,7 +104,7 @@ Methodology & Statistical Guardrails for detail.
 render_trust_strip(
     reporting_version=latest["reporting_version"],
     snapshot_at=latest["snapshot_at"],
-    max_date="Latest Profile Snapshot"
+    max_date="Jun 2023 – Jun 2025 (lifetime)"
 )
 
 st.divider()
@@ -145,6 +151,12 @@ c4.metric(
     "Evidence reliability",
     f"{row['data_reliability_score']:.2f}"
 )
+c4.caption(
+    "Evidence reliability (0–1) = 0.6 × the share of all dates on which this "
+    "network has measurements + 0.4 × its average sample-quality score. Low "
+    "values (for example 0.20) mean sparse coverage: treat the rate as weak "
+    "evidence."
+)
 
 c5, _ = st.columns(2)
 
@@ -154,8 +166,9 @@ c5.metric(
 )
 
 st.caption(
-    f"Kenya rate: {row['kenya_blocking_signal_rate_per_1000']:.2f} blocking "
-    "signals per 1,000 observations (all networks, excluding TCP)."
+    f"Kenya rate: {row['kenya_blocking_signal_rate_per_1000']:.3f} blocking "
+    "signals per 1,000 observations (all networks pooled, including this one; "
+    "TCP excluded)."
 )
 
 st.divider()

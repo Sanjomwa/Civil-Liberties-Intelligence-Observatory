@@ -41,6 +41,41 @@ st.divider()
 
 
 # ============================================================
+# USING CLIO FINDINGS
+# ============================================================
+
+st.subheader("Using CLIO findings: citing and describing them")
+
+st.markdown("""
+**How to cite**
+
+"CLIO (Civil Liberties Intelligence Observatory), Samwel Njogu, github.com/Sanjomwa/Civil-Liberties-Intelligence-Observatory, accessed [date]; figures as of the snapshot date shown on the page. Measurements: OONI (Open Observatory of Network Interference), ooni.org, licensed CC BY-NC-SA 4.0 (creativecommons.org/licenses/by-nc-sa/4.0). Changes: OONI measurements aggregated and classified by CLIO."
+
+Findings that use OONI data must carry OONI's attribution, not CLIO's citation alone, and may not be used commercially.
+
+**How to describe a finding**
+
+Say: "OONI measurements from probes on networks in Kenya recorded [what] on [date or week]." Every figure on this dashboard describes what was observed from a probe's network location.
+
+Avoid: "Kenya blocked …", "[operator] blocked …", "high-confidence blocking", "stress reached 100", "CLIO proves …". The confidence badge describes how well the evidence supports a day's label, not the likelihood of blocking. A stress of 100 can be a fixed score (see below), not a measure of severity. A network (ASN) is where a probe measured from, not who blocked.
+
+**What a missing signal means**
+
+No blocking signal on a date means these tests did not record one; it does not show the internet was unaffected. These tests check whether a site or app could be reached; they do not measure speed, so slowdowns (throttling) are not detected. A full shutdown shows up as missing measurements, not as blocking signals. Messaging figures on Protocol Intelligence combine Telegram, WhatsApp and Signal, so a block on one app can be hidden there; check the per-app weekly series.
+
+**How to check a finding yourself**
+
+OONI Explorer (explorer.ooni.org) holds the raw measurements. Search by country (Kenya), test (for example Telegram) and date, and compare. CLIO's own classification can differ from OONI's on some tests; see "Corrections and rule changes" and "Data Sources & Known Limitations" below.
+
+**Responsible use**
+
+CLIO is observational and historical. It does not identify individuals and takes no political stance: it measures signals, not blame. Its outputs are evidence-weighted indicators, not proof of intent or causality. An anomaly alongside a political event does not show that one caused the other; interpret findings with legal context, public incident chronology and independent technical verification.
+""")
+
+st.divider()
+
+
+# ============================================================
 # SYSTEM OVERVIEW
 # ============================================================
 
@@ -69,8 +104,8 @@ Transforms raw measurements into:
 Applies:
 
 - regime classification
-- protocol relationship modeling
-- lag dependency inference
+- protocol relationship modeling (not shown on this dashboard)
+- lag dependency inference (not shown on this dashboard)
 - confidence scoring
 
 **4. Reporting Layer**
@@ -113,52 +148,52 @@ are the block itself.
 
 Nationally, a protocol-level shift needs two or more networks escalated on the same day in the same test family. The stress score measures rises only: a fall below baseline scores 0. A first rise from a flat history scores a fixed 100 and an isolated signal a fixed 40, because their z-scores are scaled by the floor and are not comparable.
 
-For app tests, Telegram, WhatsApp and Signal are combined into one messaging series per protocol and network. A block on one app is therefore diluted by the other apps' measurements at that layer, strongly where the app is a small share: Telegram is about 3% of messaging DNS observations and about 19% of TLS. The weekly series on the National Stress Observatory and the app-block detector are computed per app and are not diluted this way.
+For app tests, Telegram, WhatsApp and Signal are combined into one messaging series per protocol and network. A block on one app is therefore diluted by the other apps' measurements at that layer, strongly where the app is a small share: Telegram is about 3% of messaging DNS observations and about 19% of TLS. The weekly series on Weekly Signal by App and the app-block detector are computed per app and are not diluted this way.
 
-On the Network Measurement Profiles page, each network's figure is its blocking-signal rate: blocking signals per 1,000 observations from probes on that network, excluding TCP, pooled across protocols and test families. Bands compare it with the same rate for all of Kenya: High at 5 times or more, Elevated at 2 to 5 times, Moderate at 1 to 2 times, Low below that. A network with fewer than 30 observed days or 1,000 observations is labelled Insufficient evidence. The bands were fixed before the rates were computed. They describe measurements, not what any network operator did.
+On the Network Measurement Profiles page, each network's figure is its blocking-signal rate: blocking signals per 1,000 observations from probes on that network, excluding TCP, pooled across protocols and test families. Bands compare it with the same rate for all of Kenya: High at 5 times or more, Above average at 2 to 5 times, Moderate at 1 to 2 times, Low below that. A network with fewer than 30 observed days or 1,000 observations is labelled Insufficient evidence. The bands were fixed before the rates were computed. They describe measurements, not what any network operator did.
 """)
 
 st.divider()
 
 
 # ============================================================
-# CONFIDENCE WEIGHTING
+# CONFIDENCE BADGE
 # ============================================================
 
-st.subheader("Confidence Weighting Logic")
+st.subheader("How the confidence badge is decided")
 
 st.markdown("""
-Confidence weighting is not a fixed three-tier lookup table. The weight
-actually applied in correlation scoring is continuous, computed per
-protocol-day in `intelligence/protocol_relationships.sql`:
+The HIGH / MEDIUM / LOW badge says how well the measurements support the day's state label, including NORMAL_RANGE. It is not the probability that blocking happened.
 
-`final_confidence_score = LEAST(1.0, 0.60 x sample_quality_score + 0.40 x
-strongest_relationship_confidence_score)`
+For one network on one day: HIGH when the sample-quality score is at least 0.80 and the 30-day baseline has at least 21 days of data; MEDIUM when the sample-quality score is at least 0.50 and the baseline has at least 14 days; otherwise LOW. The sample-quality score is a 0–1 mix of the day's measurement count against a target of 30 (half the weight), its observation count against a target of 100 (30%) and the share of results that were not unknown (20%). A network-day is always LOW when the sample is small, the baseline window is sparse or flat, too many results are unknown, or the signal rests on fewer than 3 blocking signals. A first rise from a flat history is MEDIUM. TCP has no badge.
 
-The displayed `rolling_pressure_corr` (retired, ADR-0016; no longer used
-for findings) is this value multiplied through the
-full chain: the raw rolling `CORR()` between protocol anomaly and national
-pressure, x `sample_quality_score`, x `final_confidence_score` -- or, on the
-protocol-days where no `protocol_relationships` row exists to join at all
-(not merely a low relationship-confidence score, which the formula above
-already handles via `COALESCE(..., 0.0)`), a fixed 0.25 fallback in place of
-`final_confidence_score` (`protocol_repression_correlation_mart.sql`). This
-chain is why the displayed correlation sits well below the raw statistical
-correlation -- see "Correlation Strength: Historical Track Record" below.
+For the national day on Protocol Intelligence: on a protocol-level shift or single-network day, the badge comes from the escalated networks only: HIGH if at least half of their observations are in HIGH-rated rows, MEDIUM if HIGH and MEDIUM rows together reach half, otherwise LOW. An insufficient-data day is always LOW. On other days it comes from the test family that set the state: HIGH if at least 30% of that family's observations are in HIGH-rated rows, MEDIUM if HIGH and MEDIUM rows together reach 15%, otherwise LOW.
 
-Low-confidence observations are mathematically suppressed before correlation
-scoring by the same multiplication -- this keeps sparse evidence from
-producing spuriously strong correlations.
+A separate 0–1 score, regime_confidence, appears in some charts. It mixes effect size and sample quality and can disagree with the badge; the badge is the figure to cite.
 """)
 
 st.divider()
 
 
 # ============================================================
-# VARIANCE GUARDRAILS
+# RETIRED CORRELATION WORK (ADR-0016)
 # ============================================================
 
-st.subheader("Variance Protection Rules")
+st.markdown(
+    "Earlier versions of CLIO computed a correlation between protocol "
+    "anomalies and a national pressure index built from conflict-event "
+    "data. That work was retired (ADR-0016) when the conflict data was "
+    "withdrawn, and no page shows it."
+)
+
+st.divider()
+
+
+# ============================================================
+# GUARDRAIL THRESHOLDS
+# ============================================================
+
+st.subheader("Guardrail Thresholds")
 
 rules = pd.DataFrame({
     "Guardrail": [
@@ -182,16 +217,6 @@ st.dataframe(
     use_container_width=True,
     hide_index=True
 )
-
-st.markdown("""
-Correlation is only computed when statistical validity exists.
-
-Otherwise the system explicitly labels windows as:
-
-- INSUFFICIENT_HISTORY
-- ZERO_VARIANCE_WINDOW
-- INSUFFICIENT_DATA
-""")
 
 st.divider()
 
@@ -237,40 +262,6 @@ st.divider()
 
 
 # ============================================================
-# ALIGNMENT STATES
-# ============================================================
-
-st.subheader("Correlation Alignment States")
-
-st.caption("Retired pending removal (ADR-0016): alignment states are partly derived from the retired rolling correlation and are no longer used for findings.")
-
-alignment = pd.DataFrame({
-    "State": [
-        "SYNCHRONIZED_ESCALATION",
-        "PROTOCOL_DIVERGENCE",
-        "PRESSURE_ONLY",
-        "INVERSE_MOVEMENT",
-        "NO_CLEAR_ALIGNMENT"
-    ],
-    "Interpretation": [
-        "Protocol and national pressure rise together",
-        "Protocol anomaly without national escalation",
-        "Pressure rise without protocol anomaly",
-        "Protocol moves opposite pressure",
-        "No statistically meaningful relation"
-    ]
-})
-
-st.dataframe(
-    alignment,
-    use_container_width=True,
-    hide_index=True
-)
-
-st.divider()
-
-
-# ============================================================
 # LIMITATIONS
 # ============================================================
 
@@ -286,6 +277,27 @@ Interpretation should always be paired with:
 - legal context
 - public incident chronology
 - independent technical verification
+""")
+
+st.divider()
+
+
+# ============================================================
+# CORRECTIONS AND RULE CHANGES
+# ============================================================
+
+st.subheader("Corrections and rule changes")
+
+st.markdown("""
+Newest first. Each entry names the public record that describes it in full.
+
+- **2026-12-20 — Network figure replaced (TD-189, ADR-0020).** Network Measurement Profiles now show each network's blocking signals per 1,000 observations compared with the same rate for all of Kenya, replacing a priority score that grew with measurement volume, used a hard-coded per-network prior and was scaled to one network. The old scores and bands are not comparable with the new ones.
+- **2026-12-19 — National state split by network count; stress counts rises only (TD-189).** A protocol-level shift now needs two or more networks escalated on the same day; 57 of 66 previously escalated protocol-days had exactly one such network and are now shown as single-network anomalies. A fall below baseline now scores a stress of 0, which changed 2,294 network-day values, all to 0.
+- **2026-12-16 — Plain-HTTP connection resets count as BLOCKED (TD-186).** A connection reset on a plain http:// request is now a blocking signal, applied to every past week. Telegram's blocked observations in the weekly series rose from 189 to 1,911 across 2023–2025 (WhatsApp from 392 to 406).
+- **2026-11-28 — ACLED data withdrawn (decision log, 2026-11-28).** Content built from ACLED conflict-event data, including the national pressure index and the correlation with it, was withdrawn from the platform; CLIO no longer uses ACLED data.
+- **2026-11-22 — OONI zero-accuracy rules applied at both levels (ADR-0017, TD-161).** CLIO now applies OONI's current zero-accuracy rules to whole measurements and to individual observations. 90 of the 361 TLS observations classified BLOCKED are excluded (271 remain), and Signal's ANOMALOUS measurements fell from 1,508 to 362.
+- **2026-08-01 — TLS handshake fix (TD-72).** A wrong field path left every TLS handshake's success value empty, so 386,617 of 422,487 TLS observations (91.5%), all successful handshakes, were classified UNKNOWN instead of OK. Fixed; TLS sample-quality and confidence levels rose as a result.
+- **2026-08-01 — Retraction: "177 same-day DNS interference signals on 25 June 2024" (TD-68).** The claim was retracted on 2026-07-29: the count came from Signal's own health-check hostname, uptime.signal.org, which is designed to resolve to 127.0.0.1. The classifier was fixed on 2026-08-01, and the corrected count is 0.
 """)
 
 st.divider()
@@ -317,6 +329,7 @@ st.dataframe(
 )
 
 st.warning("""
+No figure on this dashboard uses Lumen data.
 **Lumen Database data is currently entirely synthetic, and has been
 formally benched from this pipeline's scoring (ADR-0004).** It is
 generated for development (`scripts/lumen_parquet.py`, a fixed random
@@ -331,7 +344,7 @@ a future real Lumen-equivalent, but affect no figure on any page.
 
 A real, per-row `is_synthetic` flag is still carried from the staging
 layer through every downstream table. Lumen will be reconsidered for
-inclusion once a real Lumen export replaces the fabricated dataset.
+inclusion once a real Lumen export replaces the synthetic development dataset.
 """)
 
 st.warning("""
@@ -421,8 +434,14 @@ This observability framework was designed to prioritize:
 • transparent inference logic
 • reproducible measurement-derived indicators
 
-Every score, count, and classification shown on this dashboard is computed
-at render time from the pipeline's feature, intelligence, and reporting
-transformations -- none is a hardcoded value. Scope and grain disclosures
-accompany each page's own data and are maintained as the pipeline evolves.
+Every score, count and classification is computed at render time from the
+pipeline's transformations; some states carry fixed scores by design (a
+first rise from a flat history: 100; an isolated signal: 40). Scope and
+grain disclosures accompany each page's own data and are maintained as the
+pipeline evolves.
 """)
+
+st.caption(
+    "Codes such as TD-95 or ADR-0011 refer to public records in the "
+    "repository's docs/02-architecture folder."
+)

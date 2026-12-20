@@ -66,6 +66,12 @@ def _format_number(value, fallback: str = "N/A") -> str:
 
 ESCALATED_PROTOCOL_STATES = ("SEVERE_ELEVATION", "ELEVATED")
 
+STRESS_SCALE_NOTE = (
+    "Stress is a 0–100 index of how far a protocol rose above its own "
+    "baseline, not a percentage or a severity scale. A first rise from a "
+    "flat history scores a fixed 100 and an isolated signal a fixed 40."
+)
+
 
 def _peak_stress(frame: pd.DataFrame):
     """(value, date, protocol, state) of the highest non-NULL stress in frame.
@@ -200,6 +206,7 @@ if peak_value is not None:
     st.caption(
         f"Peak stress: {peak_protocol} on {peak_date:%d %b %Y} ({peak_state})."
     )
+st.caption(STRESS_SCALE_NOTE)
 
 st.divider()
 
@@ -250,6 +257,7 @@ _other_states = [
 ]
 if _other_states:
     st.caption(f"Other states in range: {', '.join(sorted(_other_states))}.")
+st.caption(STRESS_SCALE_NOTE)
 
 st.markdown("**Day view**")
 
@@ -315,6 +323,12 @@ st.caption(
     "family on that day; escalation_level keeps the severe or elevated level "
     "on single-network days. Shares are computed within each family's own "
     "volume, never pooled across families."
+)
+st.caption(
+    "Messaging states combine Telegram, WhatsApp and Signal. A block on one "
+    "app can leave the state NORMAL_RANGE here (Telegram is about 3% of "
+    "messaging DNS observations). Check the app's own weekly series on "
+    "Weekly Signal by App."
 )
 
 st.divider()
@@ -574,7 +588,11 @@ with tab_reliability:
             "observations) per app and per protocol layer -- DNS, TCP, TLS, "
             "HTTP. These are OONI vantage-point signals: observed as "
             "unreachable from a Kenyan probe, not a confirmed claim about "
-            "where in the network path the interference occurs (TD-95)."
+            "where in the network path the interference occurs (TD-95). "
+            "These are totals over the selected range, not monthly values, "
+            "and counts, not rates: a taller bar can simply mean more "
+            "measurements. The data-through date shows the first day of the "
+            "last month included (2025-06-01 for June 2025)."
         )
 
         st.dataframe(

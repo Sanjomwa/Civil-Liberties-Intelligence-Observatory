@@ -240,7 +240,8 @@ def test_asn_page_renders_rate_and_no_coupling_section():
     assert "Protocol with highest mean signal rate" in metrics
     assert "Evidence reliability" in metrics
     captions = " ".join(c.value for c in at.caption)
-    assert "Kenya rate: 2.00 blocking signals per 1,000 observations" in captions
+    assert "Kenya rate: 2.000 blocking signals per 1,000 observations" in captions
+    assert "(all networks pooled, including this one; TCP excluded)" in captions
     assert not any("Escalation Relationship Profile" in s.value for s in at.subheader)
     table = at.dataframe[0].value
     assert list(table["score_band"]) == [

@@ -60,7 +60,7 @@ What CLIO is and isn't — network-measurement results from OONI probes, with co
 <details>
 <summary>Four more dashboard pages</summary>
 
-### National Stress Observatory
+### Weekly Signal by App
 
 (screenshot withdrawn, Nov 2026)
 
@@ -101,7 +101,7 @@ A dedicated Welcome page orients first-time visitors — what CLIO is, a one-lin
 Key intelligence surfaces (5 live pages, including Welcome):
 
 - Welcome
-- National Stress Observatory (OONI weekly anomalous and blocked rates)
+- Weekly Signal by App (OONI weekly anomalous and blocked rates, per app test)
 - Protocol Intelligence (regime classification, stress heatmap, per-app blocking breakdown)
 - Network Measurement Profiles (ASN)
 - Methodology & Statistical Guardrails
@@ -279,7 +279,7 @@ Generated from the repository's tracked files (`git ls-files`), not the local wo
 |   |-- requirements.txt
 |   |-- .streamlit/
 |   |   `-- config.toml
-|   |-- pages/                # 5 live pages: Welcome, National Stress Observatory,
+|   |-- pages/                # 5 live pages: Welcome, Weekly Signal by App,
 |   |   |                     # Protocol Intelligence (consolidated, TD-16),
 |   |   |                     # Network Measurement Profiles (ASN), Methodology &
 |   |   |                     # Statistical Guardrails

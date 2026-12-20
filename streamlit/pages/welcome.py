@@ -38,6 +38,13 @@ st.info(
     "ACLED-based content was withdrawn in November 2026. CLIO no longer uses ACLED data."
 )
 
+st.info(
+    "Corrections: CLIO has corrected and retracted findings in public. Most "
+    "notably, an earlier claim of '177 same-day DNS interference signals in "
+    "Kenya on 25 June 2024' was wrong (the corrected count is 0). Before "
+    "citing anything, see Methodology → Corrections and rule changes."
+)
+
 st.divider()
 
 
@@ -57,7 +64,11 @@ if _is_empty(protocols):
         "reporting mart availability are checked."
     )
 
-st.metric("Protocol Observations", _safe_count(protocols))
+st.metric(
+    "Protocol-days covered",
+    _safe_count(protocols),
+    help="One per date and protocol: 761 days × 4 protocols (DNS, TCP, TLS, HTTP).",
+)
 
 st.divider()
 
@@ -73,8 +84,8 @@ st.markdown(
 CLIO shows network-measurement results from OONI probes, with
 confidence-qualified indicators derived from them, some of them
 experimental. The data is historical: OONI measurements run to June 2025.
-Kenya is the current pilot country — the methodology is built to
-generalize, not to stay Kenya-only.
+Kenya is the current pilot country — the methodology is designed to
+generalize; so far it has been applied only to Kenya.
 
 Each page names its data sources. Several measures are experimental and
 are labelled as such on the page. Where evidence is sparse or a statistical
@@ -92,7 +103,7 @@ identify individuals, track users, exploit networks, or provide real-time
 operational surveillance. It derives confidence-qualified indicators
 from historical data — it is not a live alerting system, and its
 outputs are evidence-weighted indicators, not definitive proof of intent or
-causality. See the Methodology page's "Responsible Use" guidance before
+causality. See the Methodology page's 'Using CLIO findings' section before
 citing any finding.
 """
 )
@@ -107,8 +118,8 @@ st.divider()
 st.subheader("What's on each page")
 
 page_guide = [
-    ("📈 National Stress Observatory",
-     "OONI weekly anomalous and blocked rates, per protocol."),
+    ("📈 Weekly Signal by App",
+     "OONI weekly anomalous and blocked rates, per app test (Telegram, WhatsApp, Signal and others)."),
     ("🔗 Protocol Intelligence",
      "Protocol-level (DNS/TCP/TLS/HTTP) regime classification, stress heatmap, and per-app blocking breakdown."),
     ("🧬 Network Measurement Profiles (ASN)",
@@ -137,8 +148,9 @@ with col_a:
     st.markdown("**If you're a journalist or NGO / human-rights / legal reader**")
     st.markdown(
         """
-        1. 🔗 Protocol Intelligence — see what OONI measured, per protocol
-        2. 🧠 Methodology & Statistical Guardrails — how to responsibly cite a finding
+        1. 🧠 Methodology & Statistical Guardrails — start with "Using CLIO findings": how to cite and describe a finding, and what it cannot show
+        2. 📈 Weekly Signal by App — the per-app series (Telegram, WhatsApp, Signal)
+        3. 🔗 Protocol Intelligence — protocol-level context; messaging figures there combine three apps
         """
     )
     st.caption(
@@ -151,7 +163,7 @@ with col_b:
     st.markdown("**If you're evaluating the methodology itself**")
     st.markdown(
         """
-        1. 🧠 Methodology & Statistical Guardrails — start with the guardrails
+        1. 🧠 Methodology & Statistical Guardrails — start with the guardrails and "Corrections and rule changes"
         2. 🔗 Protocol Intelligence — see the underlying signal quality
         """
     )
