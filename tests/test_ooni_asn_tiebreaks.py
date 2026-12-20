@@ -132,20 +132,21 @@ SNAPSHOT = pd.Timestamp("2026-12-02 00:00:00", tz="UTC")
 def _asn_frame():
     base = {
         "network_class": "OTHER",
-        "behavioral_priority_score": 0.0,
-        "behavioral_class": "STABLE",
-        "censorship_intensity_tier": "LOW",
-        "maturity_adjusted_signal": 0.0,
+        "blocking_signal_rate_per_1000": 0.0,
+        "kenya_blocking_signal_rate_per_1000": 1.0,
+        "rate_vs_kenya": 0.0,
+        "observations_non_tcp": 2000,
+        "blocking_signals_non_tcp": 0,
+        "observed_days_non_tcp": 40,
+        "evidence_sufficient": True,
+        "score_band": "LOW",
         "data_reliability_score": 0.5,
         "avg_weighted_blocking": 0.0,
         "coverage_ratio": 0.5,
-        "coupled_escalation_days": 0,
-        "isolated_escalation_days": 0,
         "latest_intelligence_state": "NO_ACTIVE_ESCALATION",
         "latest_confidence_level": "LOW",
-        "summary_insight": "",
-        "reporting_version": "asn_behavior_profile_mart_v7_1",
-        "intelligence_version": "protocol_relationships_v1",
+        "reporting_version": "asn_behavior_profile_mart_v8",
+        "intelligence_version": "protocol_relationships_v3",
         "snapshot_at": SNAPSHOT,
     }
     rows = [
@@ -166,7 +167,9 @@ def test_asn_page_renders_null_dominant_protocol_label():
 
     assert not at.exception
     # The first ASN in the selectbox is the NULL-dominant one.
-    metric = next(m for m in at.metric if m.label == "Dominant Protocol")
+    metric = next(
+        m for m in at.metric if m.label == "Protocol with highest mean signal rate"
+    )
     assert metric.value == NO_SIGNAL_PROTOCOL_LABEL
     table = at.dataframe[0].value
     assert list(table["dominant_protocol"]) == [NO_SIGNAL_PROTOCOL_LABEL, "tls"]

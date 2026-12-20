@@ -32,6 +32,18 @@ description: |
   protocol_relationship_id hash suffix is now v2, so every id changed; no
   asset joins on it. Relationships themselves are computed as before.
 
+  v3 (TD-189, 2026-12-20, ADR-0020):
+  - final_confidence_level is the regime's confidence_level, unchanged. The
+    relationship no longer modifies it (in v2 a relationship could only keep
+    or lower it: HIGH to MEDIUM on 54 rows, MEDIUM to LOW on 8).
+  - final_confidence_score is NULL where that level is NOT_APPLICABLE (TCP);
+    otherwise the formula is as before.
+  - Coupling states (intelligence_state COUPLED_* and ISOLATED_*) are kept in
+    this table for reference but are not shown on any page.
+  - Follows intelligence.protocol_lag_relationships v2 (pairs counted only
+    where both scores are non-NULL; TCP pairs dropped). The
+    protocol_relationship_id hash suffix is now v3; no asset joins on it.
+
 depends:
   - intelligence.protocol_signal_regimes
   - intelligence.protocol_lag_relationships
@@ -46,6 +58,15 @@ columns:
     checks:
       - name: not_null
       - name: unique
+  - name: final_confidence_level
+    type: string
+    description: The regime's confidence_level from intelligence.protocol_signal_regimes, unchanged. Since v3 the relationship does not modify it.
+  - name: final_confidence_score
+    type: float
+    description: LEAST(1, 0.60 x sample_quality_score + 0.40 x strongest_relationship_confidence_score), NULLs as 0. NULL where final_confidence_level is NOT_APPLICABLE (TCP).
+  - name: intelligence_state
+    type: string
+    description: Regime state combined with the strongest lag relationship (see the description above). The coupling states are kept for reference and are not shown on any page (ADR-0020).
 @bruin */
 
 WITH regimes AS (
@@ -91,7 +112,7 @@ SELECT
     CAST(r.measurement_date AS STRING), '|',
     r.protocol, '|',
     r.test_family, '|',
-    r.asn, '|protocol_relationships_v2'
+    r.asn, '|protocol_relationships_v3'
   ))) AS protocol_relationship_id,
   r.measurement_date,
   r.country,
@@ -117,18 +138,16 @@ SELECT
   COALESCE(b.strongest_relationship_state, 'NO_STABLE_RELATIONSHIP') AS strongest_relationship_state,
   COALESCE(b.strongest_lag_direction, 'NONE') AS strongest_lag_direction,
   b.strongest_relationship_confidence_score,
-  CASE
-    WHEN r.confidence_level = 'NOT_APPLICABLE' THEN 'NOT_APPLICABLE'
-    WHEN r.confidence_level = 'LOW' THEN 'LOW'
-    WHEN b.strongest_relationship_confidence_score IS NULL THEN r.confidence_level
-    WHEN b.strongest_relationship_confidence_score >= 0.75 AND r.confidence_level = 'HIGH' THEN 'HIGH'
-    WHEN b.strongest_relationship_confidence_score >= 0.50 THEN 'MEDIUM'
-    ELSE 'LOW'
-  END AS final_confidence_level,
-  LEAST(
-    1.0,
-    0.60 * COALESCE(r.sample_quality_score, 0.0)
-      + 0.40 * COALESCE(b.strongest_relationship_confidence_score, 0.0)
+  -- v3: the regime's level; the relationship does not modify it.
+  r.confidence_level AS final_confidence_level,
+  IF(
+    r.confidence_level = 'NOT_APPLICABLE',
+    CAST(NULL AS FLOAT64),
+    LEAST(
+      1.0,
+      0.60 * COALESCE(r.sample_quality_score, 0.0)
+        + 0.40 * COALESCE(b.strongest_relationship_confidence_score, 0.0)
+    )
   ) AS final_confidence_score,
   CASE
     WHEN r.protocol_state = 'NO_BLOCKING_STATE_MEASURABLE' THEN 'NOT_MEASURABLE'
@@ -144,7 +163,7 @@ SELECT
     ELSE 'NO_ACTIVE_ESCALATION'
   END AS intelligence_state,
   r.statistical_warning_flags,
-  'protocol_relationships_v2' AS intelligence_version,
+  'protocol_relationships_v3' AS intelligence_version,
   CURRENT_TIMESTAMP() AS computed_at
 FROM regimes AS r
 LEFT JOIN best_relationship AS b

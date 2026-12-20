@@ -116,22 +116,29 @@ st.divider()
 # TD-189: Critical Shifts and Elevated Protocols count protocol-level days
 # only (two or more escalated networks); single-network days are counted
 # separately.
+# TD-189: these KPIs, the stress card and the state badge describe one
+# date only, so each label names it.
+latest_date_text = pd.Timestamp(latest_date).strftime("%d %b %Y")
+
 k1, k2, k3, k4, k5 = st.columns(5)
-k1.metric("Protocols Monitored", f"{latest_all_protocols['protocol'].nunique()}")
+k1.metric(
+    f"Protocols monitored on {latest_date_text}",
+    f"{latest_all_protocols['protocol'].nunique()}",
+)
 k2.metric(
-    "Elevated Protocols",
+    f"Elevated protocols on {latest_date_text}",
     f"{(latest_all_protocols['trend_state'] == 'HIGH_PROTOCOL_ANOMALY').sum()}",
 )
 k3.metric(
-    "Critical Shifts",
+    f"Critical shifts on {latest_date_text}",
     f"{(latest_all_protocols['trend_state'] == 'CRITICAL_PROTOCOL_SHIFT').sum()}",
 )
 k4.metric(
-    "Single-network anomalies",
+    f"Single-network anomalies on {latest_date_text}",
     f"{(latest_all_protocols['trend_state'] == 'SINGLE_NETWORK_ANOMALY').sum()}",
 )
 k5.metric(
-    "Mean regime confidence",
+    f"Mean regime confidence on {latest_date_text}",
     _format_number(latest_all_protocols["regime_confidence"].mean()),
     help=(
         "Average of the 0–1 regime_confidence score across protocols on the "
@@ -149,14 +156,18 @@ protocol = st.selectbox(
 
 protocol_df = df[df["protocol"] == protocol].sort_values("date_key")
 latest_protocol = protocol_df.iloc[-1]
+protocol_date_text = pd.Timestamp(latest_protocol["date_key"]).strftime("%d %b %Y")
 
 c1, c2, c3 = st.columns(3)
 
-c1.metric("Stress Score", _format_number(latest_protocol["protocol_stress_score"]))
+c1.metric(
+    f"Stress on {protocol_date_text}",
+    _format_number(latest_protocol["protocol_stress_score"]),
+)
 
 with c2:
     render_state_badge(
-        "State (latest date)",
+        f"State on {protocol_date_text}",
         latest_protocol["protocol_state"],
         protocol_color(latest_protocol["protocol_state"]),
     )
@@ -248,18 +259,26 @@ with tab_regime:
         )
         st.plotly_chart(fig_detail, use_container_width=True)
 
+    # TD-189: one trace per state present, so the colours have a key.
     fig_conf = go.Figure()
-    fig_conf.add_trace(go.Bar(
-        x=protocol_df["date_key"],
-        y=protocol_df["regime_confidence"],
-        marker_color=[protocol_color(v) for v in protocol_df["protocol_state"]],
-        name="Confidence",
-    ))
+    for state in protocol_df["protocol_state"].dropna().unique():
+        state_df = protocol_df[protocol_df["protocol_state"] == state]
+        fig_conf.add_trace(go.Bar(
+            x=state_df["date_key"],
+            y=state_df["regime_confidence"],
+            marker_color=protocol_color(state),
+            name=state,
+            showlegend=True,
+        ))
     apply_layout(fig_conf, f"{protocol} Statistical Confidence")
     fig_conf.update_layout(
         xaxis_title="Date",
         yaxis_title="Confidence",
         yaxis=dict(range=[0, 1]),
+        # One state per date, so the traces never share an x value; overlay
+        # keeps each bar full width.
+        barmode="overlay",
+        legend_title_text="State",
     )
     st.plotly_chart(fig_conf, use_container_width=True)
 

@@ -78,7 +78,7 @@ Applies:
 Produces historical dashboard views of:
 
 - protocol-level measurement anomalies
-- per-network (ASN) measurement anomaly scores (experimental)
+- per-network (ASN) blocking-signal rates (experimental)
 """)
 
 st.divider()
@@ -114,6 +114,8 @@ are the block itself.
 Nationally, a protocol-level shift needs two or more networks escalated on the same day in the same test family. The stress score measures rises only: a fall below baseline scores 0. A first rise from a flat history scores a fixed 100 and an isolated signal a fixed 40, because their z-scores are scaled by the floor and are not comparable.
 
 For app tests, Telegram, WhatsApp and Signal are combined into one messaging series per protocol and network. A block on one app is therefore diluted by the other apps' measurements at that layer, strongly where the app is a small share: Telegram is about 3% of messaging DNS observations and about 19% of TLS. The weekly series on the National Stress Observatory and the app-block detector are computed per app and are not diluted this way.
+
+On the Network Measurement Profiles page, each network's figure is its blocking-signal rate: blocking signals per 1,000 observations from probes on that network, excluding TCP, pooled across protocols and test families. Bands compare it with the same rate for all of Kenya: High at 5 times or more, Elevated at 2 to 5 times, Moderate at 1 to 2 times, Low below that. A network with fewer than 30 observed days or 1,000 observations is labelled Insufficient evidence. The bands were fixed before the rates were computed. They describe measurements, not what any network operator did.
 """)
 
 st.divider()

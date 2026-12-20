@@ -1,10 +1,10 @@
+import pandas as pd
 import streamlit as st
-import plotly.graph_objects as go
 
 from core.state import init_state
 from core.config import COUNTRY
 from core.filters import render_sidebar
-from core.theme import apply_layout, inject_css
+from core.theme import inject_css
 from services.marts import get_asn_behavior
 from components.trust import render_trust_strip, attribution_footer
 from components.labels import protocol_label
@@ -37,20 +37,29 @@ if df.empty:
 
 latest = df.iloc[0]
 
-# Item 32 (2026-11-16): display-only labels for the mart's behavioral_class
-# values (asn_behavior_profile_mart.sql bands behavioral_priority_score at
-# 1.00 / 0.35 / 0.05). The raw values ("..._SIGNAL_PROVIDER") read as a
-# statement about the operator; these describe the score band only.
+# TD-189 (ADR-0020): display labels for the mart's score_band, which bands
+# each network's blocking-signal rate against the same rate for the whole
+# country (asn_behavior_profile_mart.sql v8). The bands describe
+# measurements, not what an operator did.
 SCORE_BAND_LABELS = {
-    "HIGH_SIGNAL_PROVIDER": "High (score ≥ 1.00)",
-    "ELEVATED_SIGNAL_PROVIDER": "Elevated (score ≥ 0.35)",
-    "VARIABLE_BEHAVIOR": "Moderate (score ≥ 0.05)",
-    "STABLE": "Low (score < 0.05)",
+    "HIGH": "High (5× Kenya rate or more)",
+    "ELEVATED": "Elevated (2–5× Kenya rate)",
+    "MODERATE": "Moderate (1–2× Kenya rate)",
+    "LOW": "Low (below Kenya rate)",
+    "INSUFFICIENT_EVIDENCE": "Insufficient evidence",
 }
 
 
 def score_band_label(value):
     return SCORE_BAND_LABELS.get(value, value)
+
+
+def _rate_text(value):
+    return "N/A" if pd.isna(value) else f"{value:.2f}"
+
+
+def _vs_kenya_text(value):
+    return "N/A" if pd.isna(value) else f"{value:.1f}× Kenya rate"
 
 
 # ============================================================
@@ -72,10 +81,9 @@ Measurement profiles for OONI probes on {COUNTRY} networks.
 
 Each profile summarizes:
 
-• how often tests from probes on the network were measured as anomalous
-• which protocol's tests were most often anomalous
+• blocking signals per 1,000 observations from probes on the network, compared with the same rate for all of Kenya
+• which protocol had the highest mean signal rate
 • how much measurement coverage the network has (evidence reliability)
-• how many protocol-days a protocol's anomaly rate was elevated alongside, or apart from, other protocols
 
 **ASN here is the network OONI probes measured from, not a confirmed
 location of interference (TD-95).** These profiles reflect what was
@@ -112,29 +120,41 @@ row = asn_df.iloc[0]
 # KPI ROW
 # ============================================================
 
-# TD-167 (2026-12-02): 2 x 2 grid so long labels do not truncate.
+# TD-167 (2026-12-02): two metrics per row so long labels do not truncate.
 c1, c2 = st.columns(2)
 
 c1.metric(
-    "Measurement anomaly score (experimental)",
-    f"{row['behavioral_priority_score']:.3f}"
+    "Blocking signals per 1,000 observations (experimental)",
+    _rate_text(row["blocking_signal_rate_per_1000"])
 )
 
 c2.metric(
-    "Evidence Reliability",
-    f"{row['data_reliability_score']:.2f}"
+    "Compared with Kenya",
+    _vs_kenya_text(row["rate_vs_kenya"])
 )
 
 c3, c4 = st.columns(2)
 
 c3.metric(
-    "Dominant Protocol",
-    protocol_label(row["dominant_protocol"])
+    "Rate band (experimental)",
+    score_band_label(row["score_band"])
 )
 
 c4.metric(
-    "Anomaly score band (experimental)",
-    score_band_label(row["behavioral_class"])
+    "Evidence reliability",
+    f"{row['data_reliability_score']:.2f}"
+)
+
+c5, _ = st.columns(2)
+
+c5.metric(
+    "Protocol with highest mean signal rate",
+    protocol_label(row["dominant_protocol"])
+)
+
+st.caption(
+    f"Kenya rate: {row['kenya_blocking_signal_rate_per_1000']:.2f} blocking "
+    "signals per 1,000 observations (all networks, excluding TCP)."
 )
 
 st.divider()
@@ -146,58 +166,18 @@ st.divider()
 # blocking/censorship-evidence score.
 
 
-# ============================================================
-# ESCALATION PROFILE
-# ============================================================
-
-st.subheader("Escalation Relationship Profile")
-
-coupled_days = row["coupled_escalation_days"]
-isolated_days = row["isolated_escalation_days"]
-
-if not coupled_days and not isolated_days:
-    st.info(
-        f"{asn} recorded zero coupled and zero isolated escalation days "
-        "in the observed window -- a real reading, not missing data."
-    )
-else:
-    fig3 = go.Figure()
-
-    fig3.add_trace(go.Bar(
-        name="Coupled Escalation",
-        x=["Escalation"],
-        y=[coupled_days]
-    ))
-
-    fig3.add_trace(go.Bar(
-        name="Isolated Escalation",
-        x=["Escalation"],
-        y=[isolated_days]
-    ))
-
-    apply_layout(
-        fig3,
-        "Escalation Relationship Profile"
-    )
-
-    st.plotly_chart(fig3, use_container_width=True)
-
-st.markdown("""
-Counts are protocol-days. A coupled escalation day is a protocol-day when that
-protocol's anomaly rate, measured from probes on this network, was above its
-baseline and moved together with another protocol's anomaly rate. An isolated
-escalation day is one when it was above baseline without that co-movement. Both describe measurements, not
-what any network operator did.
-""")
-
-st.divider()
+# ADR-0020 (TD-189): the "Escalation Relationship Profile" chart (coupled
+# and isolated escalation counts) was removed. Coupling correlated unsigned
+# anomaly scores with no significance test, over overlapping windows, and
+# paired protocols that share measurements. The coupling states stay in
+# intelligence.protocol_relationships for reference but are not shown.
 
 
 # Item 32 (2026-11-16): the "Network Intelligence Summary" card, which
 # displayed the mart's auto-generated summary_insight sentences, was
 # removed from public view (the sentences asserted blocking behavior the
-# measurements do not establish). get_asn_behavior() still returns the
-# column; it is just no longer displayed here or in the table below.
+# measurements do not establish). Since ADR-0020 the mart no longer has
+# the column.
 
 
 # ============================================================
@@ -211,13 +191,15 @@ table_df = df[
         "display_asn",
         "network_class",
         "dominant_protocol",
-        "behavioral_priority_score",
-        "behavioral_class",
+        "blocking_signal_rate_per_1000",
+        "rate_vs_kenya",
+        "score_band",
         "data_reliability_score",
     ]
 ].copy()
-table_df["behavioral_class"] = table_df["behavioral_class"].map(score_band_label)
+table_df["score_band"] = table_df["score_band"].map(score_band_label)
 table_df["dominant_protocol"] = table_df["dominant_protocol"].map(protocol_label)
+table_df["rate_vs_kenya"] = table_df["rate_vs_kenya"].map(_vs_kenya_text)
 
 st.dataframe(
     table_df,
@@ -226,9 +208,12 @@ st.dataframe(
     column_config={
         "display_asn": "ASN",
         "network_class": "Network class",
-        "dominant_protocol": "Most often anomalous protocol",
-        "behavioral_priority_score": "Measurement anomaly score (experimental)",
-        "behavioral_class": "Anomaly score band (experimental)",
+        "dominant_protocol": "Protocol with highest mean signal rate",
+        "blocking_signal_rate_per_1000": st.column_config.NumberColumn(
+            "Blocking signals per 1,000 observations", format="%.2f"
+        ),
+        "rate_vs_kenya": "Compared with Kenya",
+        "score_band": "Rate band",
         "data_reliability_score": "Evidence reliability",
     },
 )

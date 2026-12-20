@@ -93,6 +93,14 @@ description: |
   - rolling_baseline and anomaly_delta divide by the observations of rows
     with a baseline only, as anomaly_score already did.
 
+  v9 (TD-189, 2026-12-20): on a day that is not escalated or single-network,
+  protocol_stress_score is the MAX over the driving family's cells
+  excluding ISOLATED_SIGNAL, SEVERE_ELEVATION, ELEVATED,
+  ONSET_FROM_FLAT_BASELINE and NULL stress. In v8 an escalated cell whose
+  family share stayed below the threshold could set a NORMAL day's stress
+  (http, 2024-11-15: 51.2). Escalated and single-network days are
+  unchanged.
+
 depends:
   - features.protocol_daily_signals
   - features.validate_protocol_daily_signals
@@ -287,9 +295,14 @@ regime_family_agg AS (
     SUM(IF(is_escalated AND regime_confidence IS NOT NULL, observation_count, 0))
       AS escalated_regime_confidence_obs,
     MAX(IF(is_escalated, protocol_stress_score, NULL)) AS escalated_stress_max,
-    -- MAX ignores NULL stress; ISOLATED_SIGNAL's fixed 40 is left out.
-    MAX(IF(protocol_state != 'ISOLATED_SIGNAL', protocol_stress_score, NULL))
-      AS stress_max_excluding_isolated,
+    -- Stress for a day that is not escalated or single-network. MAX ignores
+    -- NULL stress; ISOLATED_SIGNAL's fixed 40 is left out, and so (v9) are
+    -- escalated cells, whose family share stayed below the threshold.
+    MAX(IF(
+      protocol_state != 'ISOLATED_SIGNAL' AND NOT is_escalated,
+      protocol_stress_score,
+      NULL
+    )) AS stress_max_non_escalated,
     ANY_VALUE(intelligence_version) AS intelligence_version
   FROM regime_cell
   GROUP BY measurement_date, protocol, test_family
@@ -304,7 +317,7 @@ regime_family AS (
     a.escalated_networks,
     a.measured_networks,
     a.escalated_stress_max,
-    a.stress_max_excluding_isolated,
+    a.stress_max_non_escalated,
     a.intelligence_version,
     SAFE_DIVIDE(
       a.escalated_regime_confidence_weighted_sum,
@@ -356,7 +369,7 @@ regime_family_packed AS (
       f.escalated_networks,
       f.measured_networks,
       f.escalated_stress_max,
-      f.stress_max_excluding_isolated,
+      f.stress_max_non_escalated,
       f.escalated_confidence_level,
       f.escalated_regime_confidence
     ) AS fam
@@ -458,7 +471,7 @@ regime_daily AS (
     CASE
       WHEN s.share_state IN ('SEVERE_ELEVATION', 'ELEVATED')
         THEN s.driving.escalated_stress_max
-      ELSE s.driving.stress_max_excluding_isolated
+      ELSE s.driving.stress_max_non_escalated
     END AS protocol_stress_score,
     CASE
       WHEN s.share_state = 'NO_BLOCKING_STATE_MEASURABLE'
@@ -515,7 +528,7 @@ SELECT
     WHEN r.protocol_state = 'BELOW_BASELINE' THEN 'BELOW_BASELINE'
     ELSE 'NORMAL'
   END AS trend_state,
-  'protocol_interference_trends_mart_v8' AS reporting_version,
+  'protocol_interference_trends_mart_v9' AS reporting_version,
   f.feature_version,
   r.intelligence_version,
   CURRENT_TIMESTAMP() AS snapshot_at

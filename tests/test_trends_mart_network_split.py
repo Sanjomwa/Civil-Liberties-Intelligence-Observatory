@@ -114,14 +114,15 @@ def test_trends_mart_confidence_and_stress_from_escalated_cells():
         "s.share_state IN ('SEVERE_ELEVATION', 'ELEVATED') THEN s.driving.escalated_confidence_level",
         "s.share_state = 'INSUFFICIENT_DATA' THEN 'LOW' ELSE s.driving.family_confidence_level",
     ]
+    # v9: a non-escalated day's stress also leaves out escalated cells.
     assert (
         "WHEN s.share_state IN ('SEVERE_ELEVATION', 'ELEVATED') THEN "
-        "s.driving.escalated_stress_max ELSE s.driving.stress_max_excluding_isolated "
+        "s.driving.escalated_stress_max ELSE s.driving.stress_max_non_escalated "
         "END AS protocol_stress_score"
     ) in sql
     assert (
-        "MAX(IF(protocol_state != 'ISOLATED_SIGNAL', protocol_stress_score, NULL)) "
-        "AS stress_max_excluding_isolated"
+        "MAX(IF( protocol_state != 'ISOLATED_SIGNAL' AND NOT is_escalated, "
+        "protocol_stress_score, NULL )) AS stress_max_non_escalated"
     ) in sql
 
 
@@ -134,7 +135,7 @@ def test_trends_mart_baseline_denominators_skip_null_baselines():
 
 def test_trends_mart_version_and_network_check():
     sql = _body(TRENDS_SQL)
-    assert "'protocol_interference_trends_mart_v8' AS reporting_version" in sql
+    assert "'protocol_interference_trends_mart_v9' AS reporting_version" in sql
     assert "name: escalated_days_have_an_escalated_network" in TRENDS_SQL.read_text()
 
 

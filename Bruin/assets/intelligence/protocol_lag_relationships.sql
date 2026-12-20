@@ -16,6 +16,28 @@ description: |
   This table identifies whether one protocol's daily anomaly signal moves with
   or ahead of another protocol's anomaly signal. It is not pressure modeling.
 
+  v2 (TD-189, 2026-12-20):
+  - TCP is left out. A pair is dropped when the target or the driver protocol
+    is tcp: TCP has no blocking state measurable, so it has no correlation
+    (every TCP pair row was ZERO_VARIANCE).
+  - relationship_sample_count counts the rows in the window where both
+    target_anomaly_score and driver_anomaly_score are non-NULL, i.e. the
+    pairs CORR actually uses. The minimum of 14 and
+    relationship_confidence_score use that count. v1 counted every row in
+    the window, NULL scores included.
+  - The window is RANGE BETWEEN 30 PRECEDING AND CURRENT ROW, which spans 31
+    calendar days; relationship_window_days in the guardrail JSON now says 31
+    (v1 said 30 for the same frame).
+  - raw_lag_correlation is NULL where CORR returns NaN (a constant series in
+    the window); v1 stored NaN.
+  - Zero variance is a window standard deviation below 1e-12, the same
+    tolerance as features.protocol_daily_signals since TD-188 (v1 tested
+    = 0.0).
+  - low_sample_flag and sparse_window_flag test the current target and
+    driver rows only, not every row in the window.
+  Coupling states derived from this table are not shown on any page
+  (ADR-0020); the table is kept for reference.
+
 depends:
   - features.protocol_daily_signals
   - features.validate_protocol_daily_signals
@@ -43,7 +65,9 @@ WITH lag_config AS (
 guardrails AS (
   SELECT
     14 AS min_relationship_sample_count,
-    30 AS relationship_window_days,
+    -- The frame below is RANGE BETWEEN 30 PRECEDING AND CURRENT ROW: the
+    -- current day plus the 30 before it, 31 calendar days.
+    31 AS relationship_window_days,
     0.40 AS moderate_correlation_threshold,
     0.70 AS strong_correlation_threshold
 ),
@@ -63,6 +87,9 @@ features AS (
     sparse_window_flag,
     zero_variance_flag
   FROM `{{ var.project_id }}.features.protocol_daily_signals`
+  -- TCP has no blocking state measurable, so it has no correlation; leaving
+  -- it out here drops every pair whose target or driver is tcp.
+  WHERE protocol != 'tcp'
 ),
 
 paired AS (
@@ -101,10 +128,13 @@ paired AS (
 with_window_stats AS (
   SELECT
     *,
-    COUNT(*) OVER relationship_window AS relationship_sample_count,
+    -- Pairs with both scores non-NULL: the pairs CORR uses.
+    COUNTIF(
+      target_anomaly_score IS NOT NULL AND driver_anomaly_score IS NOT NULL
+    ) OVER relationship_window AS relationship_sample_count,
     STDDEV_SAMP(target_anomaly_score) OVER relationship_window AS target_window_stddev,
     STDDEV_SAMP(driver_anomaly_score) OVER relationship_window AS driver_window_stddev,
-    CORR(target_anomaly_score, driver_anomaly_score) OVER relationship_window AS raw_lag_correlation
+    CORR(target_anomaly_score, driver_anomaly_score) OVER relationship_window AS corr_or_nan
   FROM paired
   WINDOW relationship_window AS (
     PARTITION BY country, target_protocol, driver_protocol, test_family, asn, lag_days
@@ -113,19 +143,30 @@ with_window_stats AS (
   )
 ),
 
+with_correlation AS (
+  SELECT
+    *,
+    -- CORR returns NaN on a constant series; store NULL instead.
+    IF(IS_NAN(corr_or_nan), NULL, corr_or_nan) AS raw_lag_correlation
+  FROM with_window_stats
+),
+
 guarded AS (
   SELECT
     *,
     relationship_sample_count < min_relationship_sample_count AS insufficient_sample_flag,
-    COALESCE(target_window_stddev, 0.0) = 0.0 OR COALESCE(driver_window_stddev, 0.0) = 0.0 AS relationship_zero_variance_flag,
+    -- Zero variance: below 1e-12, the tolerance features.protocol_daily_signals
+    -- uses since TD-188.
+    COALESCE(target_window_stddev, 0.0) < 1e-12 OR COALESCE(driver_window_stddev, 0.0) < 1e-12 AS relationship_zero_variance_flag,
     CASE
       WHEN relationship_sample_count < min_relationship_sample_count THEN NULL
-      WHEN COALESCE(target_window_stddev, 0.0) = 0.0 THEN NULL
-      WHEN COALESCE(driver_window_stddev, 0.0) = 0.0 THEN NULL
+      WHEN COALESCE(target_window_stddev, 0.0) < 1e-12 THEN NULL
+      WHEN COALESCE(driver_window_stddev, 0.0) < 1e-12 THEN NULL
+      -- These flags describe the current target and driver rows only.
       WHEN low_sample_flag OR sparse_window_flag THEN NULL
       ELSE raw_lag_correlation
     END AS guarded_lag_correlation
-  FROM with_window_stats
+  FROM with_correlation
 )
 
 SELECT
@@ -136,7 +177,7 @@ SELECT
     driver_protocol, '|',
     test_family, '|',
     asn, '|',
-    CAST(lag_days AS STRING), '|protocol_lag_relationships_v1'
+    CAST(lag_days AS STRING), '|protocol_lag_relationships_v2'
   ))) AS lag_relationship_id,
   measurement_date,
   country,
@@ -160,6 +201,10 @@ SELECT
     WHEN guarded_lag_correlation >= moderate_correlation_threshold THEN 'MODERATE_POSITIVE'
     WHEN guarded_lag_correlation <= -strong_correlation_threshold THEN 'STRONG_NEGATIVE'
     WHEN guarded_lag_correlation <= -moderate_correlation_threshold THEN 'MODERATE_NEGATIVE'
+    -- Defensive: no row reached this branch in v1. The branches above catch
+    -- the known routes to a NULL guarded_lag_correlation; this one would
+    -- catch any other (for example CORR NULL although each series has
+    -- variance on its own).
     WHEN guarded_lag_correlation IS NULL THEN 'UNSTABLE'
     ELSE 'WEAK_OR_NONE'
   END AS relationship_state,
@@ -186,6 +231,6 @@ SELECT
     moderate_correlation_threshold,
     strong_correlation_threshold
   )) AS intelligence_guardrail_config_json,
-  'protocol_lag_relationships_v1' AS intelligence_version,
+  'protocol_lag_relationships_v2' AS intelligence_version,
   CURRENT_TIMESTAMP() AS computed_at
 FROM guarded;

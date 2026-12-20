@@ -200,47 +200,49 @@ def get_asn_behavior():
             display_asn,
             network_class,
             dominant_protocol,
-            behavioral_priority_score,
-            behavioral_class,
-            censorship_intensity_tier,
-            maturity_adjusted_signal,
+            blocking_signal_rate_per_1000,
+            kenya_blocking_signal_rate_per_1000,
+            rate_vs_kenya,
+            observations_non_tcp,
+            blocking_signals_non_tcp,
+            observed_days_non_tcp,
+            evidence_sufficient,
+            score_band,
             data_reliability_score,
             avg_weighted_blocking,
             coverage_ratio,
-            coupled_escalation_days,
-            isolated_escalation_days,
             latest_protocol,
             latest_intelligence_state,
             latest_confidence_level,
-            summary_insight,
             reporting_version,
             intelligence_version,
             snapshot_at
         FROM `{REPORTING}.asn_behavior_profile_mart`
-        ORDER BY behavioral_priority_score DESC
+        ORDER BY evidence_sufficient DESC, blocking_signal_rate_per_1000 DESC, asn
     """
 
     df = run_query(sql)
-    return _validate_mart_response(
+    validated = _validate_mart_response(
         df,
         required_columns=[
             "asn",
             "display_asn",
             "network_class",
             "dominant_protocol",
-            "behavioral_priority_score",
-            "behavioral_class",
-            "censorship_intensity_tier",
-            "maturity_adjusted_signal",
+            "blocking_signal_rate_per_1000",
+            "kenya_blocking_signal_rate_per_1000",
+            "rate_vs_kenya",
+            "observations_non_tcp",
+            "blocking_signals_non_tcp",
+            "observed_days_non_tcp",
+            "evidence_sufficient",
+            "score_band",
             "data_reliability_score",
             "avg_weighted_blocking",
             "coverage_ratio",
-            "coupled_escalation_days",
-            "isolated_escalation_days",
             "latest_protocol",
             "latest_intelligence_state",
             "latest_confidence_level",
-            "summary_insight",
             "reporting_version",
             "intelligence_version",
             "snapshot_at",
@@ -250,19 +252,20 @@ def get_asn_behavior():
             "display_asn": "string",
             "network_class": "string",
             "dominant_protocol": "string",
-            "behavioral_priority_score": "numeric",
-            "behavioral_class": "string",
-            "censorship_intensity_tier": "string",
-            "maturity_adjusted_signal": "numeric",
+            "blocking_signal_rate_per_1000": "numeric",
+            "kenya_blocking_signal_rate_per_1000": "numeric",
+            "rate_vs_kenya": "numeric",
+            "observations_non_tcp": "numeric",
+            "blocking_signals_non_tcp": "numeric",
+            "observed_days_non_tcp": "numeric",
+            "evidence_sufficient": "any",
+            "score_band": "string",
             "data_reliability_score": "numeric",
             "avg_weighted_blocking": "numeric",
             "coverage_ratio": "numeric",
-            "coupled_escalation_days": "numeric",
-            "isolated_escalation_days": "numeric",
             "latest_protocol": "string",
             "latest_intelligence_state": "string",
             "latest_confidence_level": "string",
-            "summary_insight": "string",
             "reporting_version": "string",
             "intelligence_version": "string",
             "snapshot_at": "datetime",
@@ -271,12 +274,28 @@ def get_asn_behavior():
             "asn",
             "display_asn",
             "network_class",
-            "behavioral_priority_score",
+            "score_band",
+            "kenya_blocking_signal_rate_per_1000",
             "reporting_version",
             "snapshot_at",
         ],
         title="get_asn_behavior",
     )
+
+    # TD-189 (ADR-0020): the rate may be NULL only on an ASN with no non-TCP
+    # observations.
+    if not validated.empty:
+        bad_rate = validated["blocking_signal_rate_per_1000"].isna() & (
+            validated["observations_non_tcp"] != 0
+        )
+        if bad_rate.any():
+            st.warning(
+                "get_asn_behavior contains null blocking_signal_rate_per_1000 "
+                f"on {int(bad_rate.sum())} rows with non-TCP observations"
+            )
+            return validated.iloc[0:0]
+
+    return validated
 
 
 @st.cache_data(ttl=3600)

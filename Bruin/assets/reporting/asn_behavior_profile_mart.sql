@@ -7,8 +7,36 @@ type: bq.sql
 connection: bigquery-default
 
 description: |
-  Behavioral observability profile for Kenyan ASNs using normalized
-  OONI-derived feature and intelligence distributions.
+  Measurement profile for each ASN in the configured country, from
+  OONI-derived features. One row per ASN over the full history (a lifetime
+  snapshot, not a time series).
+
+  v8 (TD-189, 2026-12-20, ADR-0020): the network's figure is its
+  blocking-signal rate, blocking signals per 1,000 observations from probes
+  on the network:
+    1000 x SUM(blocking_signal_events) / SUM(observation_count)
+  over the ASN's non-TCP rows in features.protocol_daily_signals, pooled
+  across protocols and test families. TCP is left out because it has no
+  blocking state measurable. The same formula over every non-TCP row for
+  the country, all ASNs together, gives the country rate
+  (kenya_blocking_signal_rate_per_1000, the same on every row);
+  rate_vs_kenya is the ASN rate divided by it.
+
+  score_band: INSUFFICIENT_EVIDENCE when the ASN has fewer than 30 observed
+  non-TCP days (distinct dates with a non-TCP row whose observation_count is
+  above 0) or fewer than 1,000 non-TCP observations; otherwise HIGH at 5 or
+  more times the country rate, ELEVATED at 2 or more, MODERATE at 1 or more,
+  else LOW. These thresholds and minimums were fixed before the rates were
+  computed. They describe measurements, not what any network operator did.
+
+  v8 removes behavioral_priority_score and behavioral_class (a score built
+  from the ASN's mean weighted blocking scaled by the highest ASN, the
+  natural log of its blocked-event count, an evidence-maturity multiplier, a
+  per-ASN sensitivity prior from marts.dim_asn and a coupling term), and
+  normalized_weighted_signal, maturity_adjusted_signal,
+  censorship_sensitivity_score, censorship_intensity_tier and
+  summary_insight. No prior from marts.dim_asn and no coupling count is
+  used. display_asn and network_class are never NULL.
 
 depends:
   - features.protocol_daily_signals
@@ -45,7 +73,7 @@ columns:
     description: Mean over the ASN's daily rows of blocked_rate_observation_weighted (blocking-signal observations over observations), between 0 and 1.
   - name: avg_weighted_blocking
     type: float
-    description: Mean over the ASN's daily rows of confidence_weighted_interference, between 0 and 1. The base for normalized_weighted_signal and censorship_intensity_tier.
+    description: Unweighted mean over the ASN's protocol x test_family x day rows of confidence_weighted_interference, between 0 and 1. A row with 1 observation counts the same as a row with thousands. Not used in score_band.
   - name: blocking_variability
     type: float
     description: Sample standard deviation of the ASN's daily signal_rate values. NULL with fewer than two rows.
@@ -73,34 +101,56 @@ columns:
   - name: coverage_ratio
     type: float
     description: observation_days divided by expected_observation_days, between 0 and 1.
-  - name: normalized_weighted_signal
-    type: float
-    description: avg_weighted_blocking divided by the highest avg_weighted_blocking across all ASNs in the table, so the top ASN is 1. NULL when that maximum is 0.
   - name: evidence_maturity_score
     type: float
-    description: observation_days divided by 90, capped at 1. Reaches 1 at 90 observed days.
-  - name: maturity_adjusted_signal
+    description: observation_days divided by 90, capped at 1. Reaches 1 at 90 observed days. Descriptive only; not used in score_band.
+  - name: observations_non_tcp
+    type: integer
+    description: Sum of observation_count over the ASN's non-TCP rows in features.protocol_daily_signals. 0 when the ASN has no non-TCP rows.
+  - name: blocking_signals_non_tcp
+    type: integer
+    description: Sum of blocking_signal_events over the ASN's non-TCP rows. 0 when the ASN has no non-TCP rows.
+  - name: observed_days_non_tcp
+    type: integer
+    description: Distinct measurement dates with a non-TCP row whose observation_count is above 0. 0 when there are none.
+  - name: blocking_signal_rate_per_1000
     type: float
-    description: normalized_weighted_signal (0 if NULL) times LOG(1 + total_blocked_events) times evidence_maturity_score, rounded to 4 decimals. LOG is the natural logarithm.
+    description: 1000 x blocking_signals_non_tcp / observations_non_tcp, pooled across protocols (TCP excluded) and test families. NULL only when observations_non_tcp is 0.
+  - name: kenya_blocking_signal_rate_per_1000
+    type: float
+    description: The same rate over every non-TCP row for the configured country, all ASNs together. The same value on every row.
+    checks:
+      - name: not_null
+  - name: rate_vs_kenya
+    type: float
+    description: blocking_signal_rate_per_1000 divided by kenya_blocking_signal_rate_per_1000.
+  - name: evidence_sufficient
+    type: boolean
+    description: TRUE when observed_days_non_tcp is at least 30 and observations_non_tcp at least 1,000.
+    checks:
+      - name: not_null
+  - name: score_band
+    type: string
+    description: INSUFFICIENT_EVIDENCE when evidence_sufficient is FALSE; otherwise HIGH when rate_vs_kenya is 5 or more, ELEVATED at 2 or more, MODERATE at 1 or more, else LOW. The thresholds and minimums were fixed before the rates were computed (ADR-0020).
+    checks:
+      - name: not_null
   - name: display_asn
     type: string
-    description: ASN as recorded in marts.dim_asn. NULL when the ASN has no entry in that dimension.
+    description: ASN as recorded in marts.dim_asn ('AS' followed by the number). When the ASN has no entry there, 'AS' followed by the number, or 'Unknown ASN' when asn is 'unknown'. Never NULL.
   - name: network_class
     type: string
-    description: Network classification from marts.dim_asn (for example MAJOR_KENYA_PROVIDER). NULL when the ASN has no entry in that dimension.
+    description: Network classification from marts.dim_asn (for example MAJOR_KENYA_PROVIDER); 'UNCLASSIFIED' when the ASN has no entry there. Never NULL.
   - name: is_kenya_observability_core
     type: boolean
     description: Flag from marts.dim_asn marking ASNs in the core observability set. NULL when the ASN has no entry in that dimension.
-  - name: censorship_sensitivity_score
-    type: float
-    description: Sensitivity weight from marts.dim_asn, used as a multiplier in behavioral_priority_score (0.50 when NULL). NULL when the ASN has no entry in that dimension.
   - name: dominant_protocol
     type: string
     description: |
-      The protocol with the highest average signal_rate on this ASN, ties
-      broken by protocol name (alphabetical). NULL when no protocol on the
-      ASN ever showed a signal (maximum average signal_rate 0 or NULL);
-      the dashboard shows "None (no signal observed)" (TD-166).
+      The protocol with the highest mean signal_rate on this ASN (a mean over
+      its protocol x test_family x day rows), ties broken by protocol name
+      (alphabetical). Not the protocol most often anomalous. NULL when no
+      protocol on the ASN ever showed a signal (maximum mean signal_rate 0 or
+      NULL); the dashboard shows "None (no signal observed)" (TD-166).
   - name: latest_protocol
     type: string
     description: |
@@ -128,10 +178,10 @@ columns:
     description: Version label of intelligence.protocol_relationships that fed this row. NULL when the ASN has no rows there.
   - name: coupled_escalation_days
     type: integer
-    description: Rows on this ASN in intelligence.protocol_relationships whose intelligence_state is COUPLED_PROTOCOL_ESCALATION; 0 when none.
+    description: Despite the name, a count of rows (protocol x test_family x day), not days, on this ASN in intelligence.protocol_relationships whose intelligence_state is COUPLED_PROTOCOL_ESCALATION; 0 when none. Not displayed and not used in score_band (ADR-0020).
   - name: isolated_escalation_days
     type: integer
-    description: Rows on this ASN in intelligence.protocol_relationships whose intelligence_state is ISOLATED_PROTOCOL_ESCALATION; 0 when none.
+    description: Despite the name, a count of rows (protocol x test_family x day), not days, on this ASN in intelligence.protocol_relationships whose intelligence_state is ISOLATED_PROTOCOL_ESCALATION; 0 when none. Not displayed (ADR-0020).
   - name: max_intelligence_confidence_score
     type: float
     description: Highest final_confidence_score among the ASN's rows in intelligence.protocol_relationships.
@@ -150,31 +200,53 @@ columns:
   - name: strongest_driver_lag_days
     type: integer
     description: strongest_driver_lag_days of the same row that latest_protocol is taken from; the lag in days of that driver protocol.
-  - name: behavioral_priority_score
-    type: float
-    description: maturity_adjusted_signal times censorship_sensitivity_score (0.50 if NULL) times (1 plus 0.02 times coupled_escalation_days), rounded to 4 decimals. The input to behavioral_class.
   - name: data_reliability_score
     type: float
     description: 0.60 times coverage_ratio plus 0.40 times avg_sample_quality_score (NULLs count as 0), rounded to 4 decimals, between 0 and 1.
-  - name: behavioral_class
-    type: string
-    description: Band of behavioral_priority_score. HIGH_SIGNAL_PROVIDER at 1.00 or more, ELEVATED_SIGNAL_PROVIDER at 0.35 or more, VARIABLE_BEHAVIOR at 0.05 or more, otherwise STABLE.
-  - name: censorship_intensity_tier
-    type: string
-    description: Band of avg_weighted_blocking. VERY_HIGH at 0.0035 or more, HIGH at 0.0025 or more, MEDIUM at 0.0015 or more, otherwise LOW.
-  - name: summary_insight
-    type: string
-    description: One-sentence text label chosen by fixed rules from network_class, avg_weighted_blocking, data_reliability_score, coverage_ratio and coupled_escalation_days. Not free-form analysis.
   - name: reporting_version
     type: string
-    description: Version label of this mart's logic, 'asn_behavior_profile_mart_v7_1'.
+    description: Version label of this mart's logic, 'asn_behavior_profile_mart_v8'.
   - name: snapshot_at
     type: timestamp
     description: Time this table was built (UTC).
+
+custom_checks:
+  - name: display_fields_and_band_valid
+    description: TD-189 (P1C-024). display_asn and network_class are never NULL, and score_band is one of HIGH, ELEVATED, MODERATE, LOW, INSUFFICIENT_EVIDENCE. Must stay 0.
+    query: |
+      SELECT COUNTIF(
+        display_asn IS NULL
+        OR network_class IS NULL
+        OR score_band IS NULL
+        OR score_band NOT IN ('HIGH', 'ELEVATED', 'MODERATE', 'LOW', 'INSUFFICIENT_EVIDENCE')
+      )
+      FROM `{{ var.project_id }}.reporting.asn_behavior_profile_mart`
+    value: 0
 @bruin */
 
 
-WITH observation_horizon AS (
+-- TD-189 (v8, ADR-0020): every value in this CTE was fixed before any
+-- rate was computed. Do not tune them to the results.
+WITH rate_band_thresholds AS (
+
+    SELECT
+        -- Fixed before the values were computed: HIGH at 5 or more times
+        -- the country rate.
+        5.0 AS high_rate_vs_kenya_min,
+        -- Fixed before the values were computed: ELEVATED at 2 or more.
+        2.0 AS elevated_rate_vs_kenya_min,
+        -- Fixed before the values were computed: MODERATE at 1 or more.
+        1.0 AS moderate_rate_vs_kenya_min,
+        -- Fixed before the values were computed: fewer observed non-TCP
+        -- days than this is INSUFFICIENT_EVIDENCE.
+        30 AS min_observed_days_non_tcp,
+        -- Fixed before the values were computed: fewer non-TCP
+        -- observations than this is INSUFFICIENT_EVIDENCE.
+        1000 AS min_observations_non_tcp
+),
+
+
+observation_horizon AS (
 
     SELECT
         COUNT(DISTINCT measurement_date)
@@ -183,6 +255,47 @@ WITH observation_horizon AS (
     FROM `{{ var.project_id }}.features.protocol_daily_signals`
 
     WHERE country = '{{ var.iso2 }}'
+),
+
+
+-- TD-189 (v8): the ASN's blocking-signal evidence, TCP excluded (TCP has
+-- no blocking state measurable).
+asn_rate_evidence AS (
+
+    SELECT
+        asn,
+
+        SUM(observation_count)
+            AS observations_non_tcp,
+
+        SUM(blocking_signal_events)
+            AS blocking_signals_non_tcp,
+
+        COUNT(DISTINCT IF(observation_count > 0, measurement_date, NULL))
+            AS observed_days_non_tcp
+
+    FROM `{{ var.project_id }}.features.protocol_daily_signals`
+
+    WHERE country = '{{ var.iso2 }}'
+        AND protocol != 'tcp'
+
+    GROUP BY asn
+),
+
+
+-- TD-189 (v8): the same rate over every non-TCP row for the country.
+country_rate AS (
+
+    SELECT
+        1000 * SAFE_DIVIDE(
+            SUM(blocking_signal_events),
+            SUM(observation_count)
+        ) AS kenya_blocking_signal_rate_per_1000
+
+    FROM `{{ var.project_id }}.features.protocol_daily_signals`
+
+    WHERE country = '{{ var.iso2 }}'
+        AND protocol != 'tcp'
 ),
 
 
@@ -334,6 +447,8 @@ intelligence_metrics AS (
     SELECT
         asn,
 
+        -- Row counts (protocol x test_family x day), not displayed and not
+        -- used in score_band (ADR-0020).
         COUNTIF(
             intelligence_state =
             'COUPLED_PROTOCOL_ESCALATION'
@@ -392,16 +507,6 @@ scaled_features AS (
             h.expected_observation_days
         ) AS coverage_ratio,
 
-        SAFE_DIVIDE(
-            f.avg_weighted_blocking,
-            NULLIF(
-                MAX(
-                    f.avg_weighted_blocking
-                ) OVER (),
-                0
-            )
-        ) AS normalized_weighted_signal,
-
         LEAST(
             1.0,
             SAFE_DIVIDE(
@@ -415,42 +520,85 @@ scaled_features AS (
 ),
 
 
-scored AS (
+rated AS (
 
     SELECT
         s.*,
 
-        ROUND(
-            (
-                COALESCE(
-                    s.normalized_weighted_signal,
-                    0
-                )
-                * LOG(
-                    1 +
-                    COALESCE(
-                        s.total_blocked_events,
-                        0
-                    )
-                )
-                * s.evidence_maturity_score
-            ),
-            4
-        ) AS maturity_adjusted_signal
+        COALESCE(e.observations_non_tcp, 0)
+            AS observations_non_tcp,
+
+        COALESCE(e.blocking_signals_non_tcp, 0)
+            AS blocking_signals_non_tcp,
+
+        COALESCE(e.observed_days_non_tcp, 0)
+            AS observed_days_non_tcp,
+
+        -- NULL when the ASN has no non-TCP observations.
+        1000 * SAFE_DIVIDE(
+            e.blocking_signals_non_tcp,
+            e.observations_non_tcp
+        ) AS blocking_signal_rate_per_1000,
+
+        c.kenya_blocking_signal_rate_per_1000
 
     FROM scaled_features s
+
+    LEFT JOIN asn_rate_evidence e
+        ON s.asn = e.asn
+
+    CROSS JOIN country_rate c
+),
+
+
+banded AS (
+
+    SELECT
+        r.*,
+
+        SAFE_DIVIDE(
+            r.blocking_signal_rate_per_1000,
+            r.kenya_blocking_signal_rate_per_1000
+        ) AS rate_vs_kenya,
+
+        (
+            r.observed_days_non_tcp >= t.min_observed_days_non_tcp
+            AND r.observations_non_tcp >= t.min_observations_non_tcp
+        ) AS evidence_sufficient
+
+    FROM rated r
+    CROSS JOIN rate_band_thresholds t
 ),
 
 
 final_scores AS (
 
     SELECT
-        s.*,
+        b.*,
 
-        d.asn AS display_asn,
-        d.network_class,
+        CASE
+            WHEN NOT b.evidence_sufficient
+                THEN 'INSUFFICIENT_EVIDENCE'
+            WHEN b.rate_vs_kenya >= t.high_rate_vs_kenya_min
+                THEN 'HIGH'
+            WHEN b.rate_vs_kenya >= t.elevated_rate_vs_kenya_min
+                THEN 'ELEVATED'
+            WHEN b.rate_vs_kenya >= t.moderate_rate_vs_kenya_min
+                THEN 'MODERATE'
+            ELSE 'LOW'
+        END AS score_band,
+
+        -- TD-189 (P1C-024): never NULL, so the page's contract does not
+        -- drop an ASN that marts.dim_asn lacks.
+        COALESCE(
+            d.asn,
+            IF(b.asn = 'unknown', 'Unknown ASN', CONCAT('AS', b.asn))
+        ) AS display_asn,
+
+        COALESCE(d.network_class, 'UNCLASSIFIED')
+            AS network_class,
+
         d.is_kenya_observability_core,
-        d.censorship_sensitivity_score,
 
         dp.dominant_protocol,
         dp.primary_blocking_protocol_share,
@@ -492,34 +640,16 @@ final_scores AS (
 
         ROUND(
             (
-                s.maturity_adjusted_signal
-                * COALESCE(
-                    d.censorship_sensitivity_score,
-                    0.50
-                )
-                * (
-                    1 +
-                    COALESCE(
-                        i.coupled_escalation_days,
-                        0
-                    ) * 0.02
-                )
-            ),
-            4
-        ) AS behavioral_priority_score,
-
-        ROUND(
-            (
                 (
                     COALESCE(
-                        s.coverage_ratio,
+                        b.coverage_ratio,
                         0
                     ) * 0.60
                 )
                 +
                 (
                     COALESCE(
-                        s.avg_sample_quality_score,
+                        b.avg_sample_quality_score,
                         0
                     ) * 0.40
                 )
@@ -527,63 +657,29 @@ final_scores AS (
             4
         ) AS data_reliability_score
 
-    FROM scored s
+    FROM banded b
+
+    CROSS JOIN rate_band_thresholds t
 
     LEFT JOIN `{{ var.project_id }}.marts.dim_asn` d
-        ON CAST(s.asn AS STRING)
+        ON CAST(b.asn AS STRING)
         = CAST(d.asn_numeric AS STRING)
 
     LEFT JOIN dominant_protocol dp
-        ON s.asn = dp.asn
+        ON b.asn = dp.asn
 
     LEFT JOIN protocol_metrics pm
-        ON s.asn = pm.asn
+        ON b.asn = pm.asn
 
     LEFT JOIN intelligence_metrics i
-        ON s.asn = i.asn
+        ON b.asn = i.asn
 )
 
 
 SELECT
     fs.*,
 
-    CASE
-        WHEN behavioral_priority_score >= 1.00 THEN 'HIGH_SIGNAL_PROVIDER'
-        WHEN behavioral_priority_score >= 0.35 THEN 'ELEVATED_SIGNAL_PROVIDER'
-        WHEN behavioral_priority_score >= 0.05 THEN 'VARIABLE_BEHAVIOR'
-        ELSE 'STABLE'
-    END AS behavioral_class,
-
-    CASE
-        WHEN avg_weighted_blocking >= 0.0035 THEN 'VERY_HIGH'
-        WHEN avg_weighted_blocking >= 0.0025 THEN 'HIGH'
-        WHEN avg_weighted_blocking >= 0.0015 THEN 'MEDIUM'
-        ELSE 'LOW'
-    END AS censorship_intensity_tier,
-
-    CASE
-        WHEN network_class='MAJOR_KENYA_PROVIDER'
-            AND avg_weighted_blocking>=0.0025
-            AND data_reliability_score>=0.70
-        THEN 'High blocking signal on major provider with strong evidence coverage'
-
-        WHEN avg_weighted_blocking>=0.0035
-            AND coverage_ratio<0.20
-        THEN 'Very high blocking intensity observed with limited evidence coverage'
-
-        WHEN coupled_escalation_days>=10
-        THEN 'Frequent multi-protocol escalation behavior detected'
-
-        WHEN data_reliability_score<0.35
-        THEN 'Observed blocking signals have low reliability and sparse coverage'
-
-        WHEN avg_weighted_blocking>=0.0025
-        THEN 'Elevated blocking activity observed across monitored protocols'
-
-        ELSE 'Relatively stable observable network behavior'
-    END AS summary_insight,
-
-    'asn_behavior_profile_mart_v7_1'
+    'asn_behavior_profile_mart_v8'
         AS reporting_version,
 
     CURRENT_TIMESTAMP()
@@ -591,4 +687,7 @@ SELECT
 
 FROM final_scores fs
 
-ORDER BY behavioral_priority_score DESC
+ORDER BY
+    evidence_sufficient DESC,
+    blocking_signal_rate_per_1000 DESC,
+    asn

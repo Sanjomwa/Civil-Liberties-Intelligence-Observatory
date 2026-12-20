@@ -11,9 +11,9 @@ features validator's failure path with a stub BigQuery client:
   days and uses the equality tolerance; high_unknown_flag reads
   unknown_rate_for_flags.
 - features.validate_protocol_daily_signals: hard failures raise.
-- reporting.mart_protocol_interference_trends (v8 since TD-189): NO_BLOCKING_STATE_MEASURABLE
+- reporting.mart_protocol_interference_trends (v9 since TD-189): NO_BLOCKING_STATE_MEASURABLE
   maps to trend_state NOT_MEASURABLE.
-- intelligence.protocol_relationships (v2): TCP maps to NOT_MEASURABLE and the
+- intelligence.protocol_relationships (v3 since TD-189): TCP maps to NOT_MEASURABLE and the
   insufficient list uses the state names regimes actually emits.
 """
 import importlib.util
@@ -247,7 +247,7 @@ def test_trends_mart_maps_not_measurable():
         "AS is_escalated"
     ) in sql
     assert "SUM(IF(is_escalated, observation_count, 0)) AS obs_elevated" in sql
-    assert "'protocol_interference_trends_mart_v8' AS reporting_version" in sql
+    assert "'protocol_interference_trends_mart_v9' AS reporting_version" in sql
 
 
 # --------------------------------------------------------------------------
@@ -265,5 +265,5 @@ def test_relationships_state_mapping():
     assert "SPARSE_WINDOW" not in sql and "ZERO_VARIANCE_BASELINE" not in sql
     assert "'ONSET_FROM_FLAT_BASELINE'" in branches[2] and "'ONSET_FROM_FLAT_BASELINE'" in branches[3]
     assert "ISOLATED_SIGNAL" not in sql
-    confidence = _case_ending(sql, "final_confidence_level")
-    assert confidence[0] == "r.confidence_level = 'NOT_APPLICABLE' THEN 'NOT_APPLICABLE'"
+    # TD-189 (v3): the regime's level, so TCP stays NOT_APPLICABLE.
+    assert "r.confidence_level AS final_confidence_level" in sql
