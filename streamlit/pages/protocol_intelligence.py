@@ -307,6 +307,15 @@ st.dataframe(
     hide_index=True,
     use_container_width=True,
 )
+st.caption(
+    "state_driving_family is the test family whose evidence set the day's "
+    "state (dns = dedicated dnscheck resolver testing; messaging / "
+    "circumvention = DNS, TCP, TLS and HTTP checks inside app tests). "
+    "escalated_networks and measured_networks count networks (ASNs) in that "
+    "family on that day; escalation_level keeps the severe or elevated level "
+    "on single-network days. Shares are computed within each family's own "
+    "volume, never pooled across families."
+)
 
 st.divider()
 

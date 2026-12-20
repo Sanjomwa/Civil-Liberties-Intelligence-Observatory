@@ -112,7 +112,8 @@ page_guide = [
     ("🔗 Protocol Intelligence",
      "Protocol-level (DNS/TCP/TLS/HTTP) regime classification, stress heatmap, and per-app blocking breakdown."),
     ("🧬 Network Measurement Profiles (ASN)",
-     "Per-network (ASN) measurement profiles: an experimental measurement anomaly score and evidence "
+     "Per-network (ASN) measurement profiles: an experimental blocking-signal rate (blocking signals per 1,000 "
+     "observations, compared with the rate for all of Kenya) and evidence "
      "reliability for OONI probes on each network. Not a ranking of operators."),
     ("🧠 Methodology & Statistical Guardrails",
      "How each signal is checked, weighted, and guarded against overstatement before it reaches a score, and what has not been validated."),
