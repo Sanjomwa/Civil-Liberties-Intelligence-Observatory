@@ -64,10 +64,18 @@ if _is_empty(protocols):
         "reporting mart availability are checked."
     )
 
+_protocol_days_help = None
+if not _is_empty(protocols) and {"date_key", "protocol"} <= set(protocols.columns):
+    _protocol_days_help = (
+        "One per date and protocol: "
+        f"{protocols['date_key'].nunique()} days × "
+        f"{protocols['protocol'].nunique()} protocols in the selected range."
+    )
+
 st.metric(
     "Protocol-days covered",
     _safe_count(protocols),
-    help="One per date and protocol: 761 days × 4 protocols (DNS, TCP, TLS, HTTP).",
+    help=_protocol_days_help,
 )
 
 st.divider()

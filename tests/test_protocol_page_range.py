@@ -115,7 +115,8 @@ def test_range_kpis_ranking_and_day_view_default():
     captions = [c.value for c in at.caption]
     assert any("Peak stress: http on 02 Jun 2025" in c for c in captions)
 
-    ranking = at.dataframe[1].value  # [0] is the Day view table
+    # [0] is the "Which days?" table, [1] the Day view table.
+    ranking = at.dataframe[2].value
     assert ranking.iloc[0]["protocol"] == "http"
     assert ranking.iloc[0]["escalated_days"] == 2
     assert ranking.iloc[1]["protocol"] == "tls"
@@ -134,5 +135,6 @@ def test_day_view_follows_chosen_day():
 
     metrics = _metrics(at)
     assert metrics[f"Stress on {D1:%d %b %Y}"] == "80.00"
-    assert len(at.dataframe[0].value) == 4
+    # [0] is the "Which days?" table; the Day view table follows it.
+    assert len(at.dataframe[1].value) == 4
     assert any(f"All protocols on {D1:%d %b %Y}" == c.value for c in at.caption)

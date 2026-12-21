@@ -90,6 +90,44 @@ def _format_access_date(value):
     return ts.strftime("%Y-%m-%d")
 
 
+def csv_with_attribution(df, title, snapshot_at=None, range_text=None) -> bytes:
+    """CSV bytes with '#'-prefixed attribution lines first (read with pandas.read_csv(..., comment='#'))."""
+
+    snapshot = _format_access_date(snapshot_at) if snapshot_at is not None else None
+    downloaded = pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d")
+
+    header = [
+        f"# {title}",
+        "# Source: OONI (Open Observatory of Network Interference), ooni.org, "
+        "licensed CC BY-NC-SA 4.0 "
+        "(https://creativecommons.org/licenses/by-nc-sa/4.0/). "
+        "Changes: aggregated and classified by CLIO.",
+        "# Cite: CLIO (Civil Liberties Intelligence Observatory), "
+        "github.com/Sanjomwa/Civil-Liberties-Intelligence-Observatory. "
+        "Non-commercial use only.",
+        f"# Snapshot: {snapshot or 'not recorded'}; "
+        f"range: {range_text or 'full history'}; downloaded: {downloaded}",
+    ]
+
+    body = df.to_csv(index=False)
+
+    return ("\n".join(header) + "\n" + body).encode("utf-8")
+
+
+def csv_download_button(df, title, slug, key, snapshot_at=None, range_text=None):
+    """Download button wrapping csv_with_attribution; `key` must be unique per button."""
+
+    st.download_button(
+        label="Download CSV",
+        data=csv_with_attribution(
+            df, title, snapshot_at=snapshot_at, range_text=range_text
+        ),
+        file_name=f"clio_{slug}_{pd.Timestamp.now(tz='UTC'):%Y%m%d}.csv",
+        mime="text/csv",
+        key=key,
+    )
+
+
 def attribution_footer(sources, snapshot_at=None):
     """
     TD-63 / ADR-0007: renders source attribution for OONI-derived data

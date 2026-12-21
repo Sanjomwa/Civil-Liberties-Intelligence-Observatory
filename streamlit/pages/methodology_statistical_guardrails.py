@@ -321,7 +321,7 @@ st.dataframe(
             "Real",
             "Withdrawn (Nov 2026)",
             "Internal context (reuse terms undetermined; not presented as a public source)",
-            "Synthetic (fabricated)"
+            "Synthetic (development only; used by no figure)"
         ],
     }),
     use_container_width=True,

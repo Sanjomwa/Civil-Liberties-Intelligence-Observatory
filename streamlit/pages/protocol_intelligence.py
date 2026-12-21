@@ -6,7 +6,11 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from components.status import render_state_badge, render_confidence_badge
-from components.trust import render_trust_strip, attribution_footer
+from components.trust import (
+    attribution_footer,
+    csv_download_button,
+    render_trust_strip,
+)
 from core.config import COUNTRY
 from core.filters import render_sidebar
 from core.state import init_state
@@ -208,6 +212,36 @@ if peak_value is not None:
     )
 st.caption(STRESS_SCALE_NOTE)
 
+_SNAPSHOT_AT = latest_all_protocols.iloc[0]["snapshot_at"]
+_RANGE_TEXT = _range_text(df)
+
+with st.expander(
+    "Which days? Protocol-level shift days and single-network anomaly days in range"
+):
+    _escalated_days = df[
+        df["protocol_state"].isin(
+            (*ESCALATED_PROTOCOL_STATES, "SINGLE_NETWORK_ANOMALY")
+        )
+    ][[
+        "date_key",
+        "protocol",
+        "protocol_state",
+        "escalation_level",
+        "escalated_networks",
+        "measured_networks",
+        "protocol_stress_score",
+        "confidence_level",
+    ]].sort_values(["date_key", "protocol"])
+    st.dataframe(_escalated_days, hide_index=True, use_container_width=True)
+    csv_download_button(
+        _escalated_days,
+        title="CLIO protocol-level shift days and single-network anomaly days",
+        slug="shift_days",
+        key="csv_which_days",
+        snapshot_at=_SNAPSHOT_AT,
+        range_text=_RANGE_TEXT,
+    )
+
 st.divider()
 
 protocol = st.selectbox(
@@ -314,6 +348,23 @@ st.dataframe(
     ]].sort_values("protocol"),
     hide_index=True,
     use_container_width=True,
+)
+csv_download_button(
+    day_df[[
+        "protocol",
+        "protocol_state",
+        "escalation_level",
+        "escalated_networks",
+        "measured_networks",
+        "protocol_stress_score",
+        "confidence_level",
+        "state_driving_family",
+    ]].sort_values("protocol"),
+    title=f"CLIO protocol states on {day_text}",
+    slug=f"day_view_{inspect_day:%Y%m%d}",
+    key="csv_day_view",
+    snapshot_at=_SNAPSHOT_AT,
+    range_text=day_text,
 )
 st.caption(
     "state_driving_family is the test family whose evidence set the day's "
@@ -445,10 +496,19 @@ with tab_regime:
         "not a current reading."
     )
 
+    _ranking = _protocol_ranking(df)
     st.dataframe(
-        _protocol_ranking(df),
+        _ranking,
         use_container_width=True,
         hide_index=True,
+    )
+    csv_download_button(
+        _ranking,
+        title="CLIO protocol ranking (selected range)",
+        slug="protocol_ranking",
+        key="csv_protocol_ranking",
+        snapshot_at=_SNAPSHOT_AT,
+        range_text=_RANGE_TEXT,
     )
 
     st.caption(
@@ -558,6 +618,11 @@ with tab_reliability:
             snapshot_at=blocking_df["extracted_at"].max(),
             max_date=blocking_df["month_date"].max(),
         )
+        st.caption(
+            "This chart reads a pipeline fact table "
+            "(marts.fact_protocol_blocking_summary), which has no version "
+            "labels; Snapshot is its extract time."
+        )
 
         app_protocol_summary = blocking_df.groupby(
             ["test_name", "protocol"], as_index=False
@@ -569,20 +634,49 @@ with tab_reliability:
             tls_blocking_events=("tls_blocking_events", "sum"),
             http_blocking_events=("http_blocking_events", "sum"),
         )
+        # Summed numerator over summed denominator, never an average of the
+        # monthly rates. A zero denominator gives NA, not infinity.
         app_protocol_summary["blocking_signal_rate"] = (
             app_protocol_summary["blocking_signal_count"]
-            / app_protocol_summary["total_experiment_results"]
+            / app_protocol_summary["total_experiment_results"].where(
+                app_protocol_summary["total_experiment_results"] > 0
+            )
         )
 
-        fig_apps = px.bar(
-            app_protocol_summary,
-            x="test_name",
-            y="blocking_signal_count",
-            color="protocol",
-            barmode="group",
+        per_app_measure = st.radio(
+            "Show",
+            ["Blocking signals (count)", "Blocking-signal rate"],
+            horizontal=True,
+            key="per_app_measure",
         )
+
+        if per_app_measure == "Blocking-signal rate":
+            fig_apps = px.bar(
+                app_protocol_summary,
+                x="test_name",
+                y="blocking_signal_rate",
+                color="protocol",
+                barmode="group",
+            )
+            fig_apps.update_yaxes(
+                title_text="Share of experiment results flagged",
+                tickformat=".1%",
+            )
+        else:
+            fig_apps = px.bar(
+                app_protocol_summary,
+                x="test_name",
+                y="blocking_signal_count",
+                color="protocol",
+                barmode="group",
+            )
         apply_layout(fig_apps, "Blocking Signals by App and Protocol Layer")
         st.plotly_chart(fig_apps, use_container_width=True)
+        st.caption(
+            "Rate = blocking signals ÷ experiment results for that app and "
+            "protocol layer over the range. Counts depend on how many tests "
+            "were run; the rate does not."
+        )
         st.info(
             "Counts observations flagged as blocking signals (not just raw "
             "observations) per app and per protocol layer -- DNS, TCP, TLS, "
@@ -595,20 +689,29 @@ with tab_reliability:
             "last month included (2025-06-01 for June 2025)."
         )
 
+        _per_app_table = app_protocol_summary[[
+            "test_name",
+            "protocol",
+            "total_experiment_results",
+            "blocking_signal_count",
+            "dns_blocking_events",
+            "tcp_blocking_events",
+            "tls_blocking_events",
+            "http_blocking_events",
+            "blocking_signal_rate",
+        ]].sort_values(["test_name", "protocol"])
         st.dataframe(
-            app_protocol_summary[[
-                "test_name",
-                "protocol",
-                "total_experiment_results",
-                "blocking_signal_count",
-                "dns_blocking_events",
-                "tcp_blocking_events",
-                "tls_blocking_events",
-                "http_blocking_events",
-                "blocking_signal_rate",
-            ]].sort_values(["test_name", "protocol"]),
+            _per_app_table,
             use_container_width=True,
             hide_index=True,
+        )
+        csv_download_button(
+            _per_app_table,
+            title="CLIO per-app, per-protocol-layer blocking breakdown",
+            slug="per_app_breakdown",
+            key="csv_per_app",
+            snapshot_at=blocking_df["extracted_at"].max(),
+            range_text=_RANGE_TEXT,
         )
 
 st.divider()

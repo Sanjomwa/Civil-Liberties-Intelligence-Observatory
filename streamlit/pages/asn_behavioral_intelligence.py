@@ -1,3 +1,5 @@
+import re
+
 import pandas as pd
 import streamlit as st
 
@@ -6,7 +8,11 @@ from core.config import COUNTRY
 from core.filters import render_sidebar
 from core.theme import inject_css
 from services.marts import get_asn_behavior
-from components.trust import render_trust_strip, attribution_footer
+from components.trust import (
+    attribution_footer,
+    csv_download_button,
+    render_trust_strip,
+)
 from components.labels import protocol_label
 
 
@@ -62,6 +68,20 @@ def _vs_kenya_text(value):
     return "N/A" if pd.isna(value) else f"{value:.1f}× Kenya rate"
 
 
+def _asn_sort_key(label):
+    """Numeric ASN first; labels with no digits (e.g. 'Unknown ASN') last."""
+    match = re.search(r"\d+", str(label))
+    if match is None:
+        return (1, 0, str(label))
+    return (0, int(match.group()), str(label))
+
+
+# Order the frame by ASN number so the table does not read as a ranking.
+df = df.assign(_asn_order=df["display_asn"].map(_asn_sort_key))
+df = df.sort_values("_asn_order", kind="stable").drop(columns="_asn_order")
+df = df.reset_index(drop=True)
+
+
 # ============================================================
 # HEADER
 # ============================================================
@@ -78,10 +98,7 @@ st.warning(
     "operator."
 )
 
-st.info(
-    "Lifetime figures (June 2023 – June 2025). The sidebar date filter does "
-    "not apply to this page."
-)
+st.info("Lifetime figures (June 2023 – June 2025).")
 
 st.caption(f"""
 Measurement profiles for OONI probes on {COUNTRY} networks.
@@ -215,6 +232,11 @@ table_df["score_band"] = table_df["score_band"].map(score_band_label)
 table_df["dominant_protocol"] = table_df["dominant_protocol"].map(protocol_label)
 table_df["rate_vs_kenya"] = table_df["rate_vs_kenya"].map(_vs_kenya_text)
 
+st.caption(
+    "Sorted by ASN number. Click a column header to sort by another column; "
+    "the order is not a ranking of networks."
+)
+
 st.dataframe(
     table_df,
     use_container_width=True,
@@ -230,6 +252,15 @@ st.dataframe(
         "score_band": "Rate band",
         "data_reliability_score": "Evidence reliability",
     },
+)
+
+csv_download_button(
+    table_df,
+    title="CLIO ASN measurement table (lifetime, June 2023 – June 2025)",
+    slug="asn_measurement_table",
+    key="csv_asn_table",
+    snapshot_at=latest["snapshot_at"],
+    range_text="June 2023 – June 2025 (lifetime)",
 )
 
 st.divider()
