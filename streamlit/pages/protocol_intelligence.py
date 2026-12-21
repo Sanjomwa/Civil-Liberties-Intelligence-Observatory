@@ -187,7 +187,11 @@ st.caption(
 
 peak_value, peak_date, peak_protocol, peak_state = _peak_stress(df)
 
-k1, k2, k3, k4 = st.columns(4)
+# 2 × 2 so labels do not truncate (as TD-167)
+_kpi_row1 = st.columns(2)
+_kpi_row2 = st.columns(2)
+k1, k2 = _kpi_row1
+k3, k4 = _kpi_row2
 k1.metric("Protocols monitored in range", f"{df['protocol'].nunique()}")
 k2.metric(
     "Protocol-level shift days in range",
@@ -232,6 +236,10 @@ with st.expander(
         "protocol_stress_score",
         "confidence_level",
     ]].sort_values(["date_key", "protocol"])
+    # Display copy only: dates without a time part (df itself is unchanged).
+    _escalated_days["date_key"] = pd.to_datetime(
+        _escalated_days["date_key"]
+    ).dt.date
     st.dataframe(_escalated_days, hide_index=True, use_container_width=True)
     csv_download_button(
         _escalated_days,
@@ -264,7 +272,11 @@ if p_date is not None:
     r2.caption(f"State that day: {p_state}")
 
 state_counts_range = protocol_df["protocol_state"].value_counts()
-r3, r4, r5, r6 = st.columns(4)
+# 2 × 2 so labels do not truncate (as TD-167)
+_range_row1 = st.columns(2)
+_range_row2 = st.columns(2)
+r3, r4 = _range_row1
+r5, r6 = _range_row2
 r3.metric(
     "Protocol-level shift days",
     f"{int(protocol_df['protocol_state'].isin(ESCALATED_PROTOCOL_STATES).sum())}",
@@ -335,31 +347,23 @@ else:
         )
 
 st.caption(f"All protocols on {day_text}")
+_day_table = day_df[[
+    "protocol",
+    "protocol_state",
+    "escalation_level",
+    "escalated_networks",
+    "measured_networks",
+    "protocol_stress_score",
+    "confidence_level",
+    "state_driving_family",
+]].sort_values("protocol")
 st.dataframe(
-    day_df[[
-        "protocol",
-        "protocol_state",
-        "escalation_level",
-        "escalated_networks",
-        "measured_networks",
-        "protocol_stress_score",
-        "confidence_level",
-        "state_driving_family",
-    ]].sort_values("protocol"),
+    _day_table,
     hide_index=True,
     use_container_width=True,
 )
 csv_download_button(
-    day_df[[
-        "protocol",
-        "protocol_state",
-        "escalation_level",
-        "escalated_networks",
-        "measured_networks",
-        "protocol_stress_score",
-        "confidence_level",
-        "state_driving_family",
-    ]].sort_values("protocol"),
+    _day_table,
     title=f"CLIO protocol states on {day_text}",
     slug=f"day_view_{inspect_day:%Y%m%d}",
     key="csv_day_view",
@@ -677,17 +681,28 @@ with tab_reliability:
             "protocol layer over the range. Counts depend on how many tests "
             "were run; the rate does not."
         )
-        st.info(
+        _per_app_info = (
             "Counts observations flagged as blocking signals (not just raw "
             "observations) per app and per protocol layer -- DNS, TCP, TLS, "
             "HTTP. These are OONI vantage-point signals: observed as "
             "unreachable from a Kenyan probe, not a confirmed claim about "
             "where in the network path the interference occurs (TD-95). "
-            "These are totals over the selected range, not monthly values, "
-            "and counts, not rates: a taller bar can simply mean more "
-            "measurements. The data-through date shows the first day of the "
-            "last month included (2025-06-01 for June 2025)."
         )
+        if per_app_measure == "Blocking-signal rate":
+            _per_app_info += (
+                "These are totals over the selected range, not monthly "
+                "values. The data-through date shows the first day of the "
+                "last month included."
+            )
+        else:
+            _per_app_info += (
+                "These are totals over the selected range, not monthly "
+                "values, and counts, not rates: a taller bar can simply "
+                "mean more measurements. The data-through date shows the "
+                "first day of the last month included (2025-06-01 for June "
+                "2025)."
+            )
+        st.info(_per_app_info)
 
         _per_app_table = app_protocol_summary[[
             "test_name",

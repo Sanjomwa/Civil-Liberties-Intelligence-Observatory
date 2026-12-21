@@ -164,14 +164,20 @@ else:
         f"{weekly_protocol}: OONI Weekly Signal"
     )
 
-    fig_weekly.update_layout(height=560)
-    fig_weekly.update_yaxes(
-        title_text="Anomalous rate (share of scored measurements)",
-        tickformat=".1%", row=1, col=1,
+    # Horizontal legend above the plot so it does not squeeze the panels;
+    # top margin leaves room for the title and the legend line.
+    fig_weekly.update_layout(
+        height=560,
+        margin=dict(l=40, r=40, t=110, b=40),
+        legend=dict(
+            orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0,
+        ),
     )
     fig_weekly.update_yaxes(
-        title_text="Blocked rate (share of all observations, all protocol layers)",
-        tickformat=".1%", row=2, col=1,
+        title_text="Anomalous rate", tickformat=".1%", row=1, col=1,
+    )
+    fig_weekly.update_yaxes(
+        title_text="Blocked rate", tickformat=".1%", row=2, col=1,
     )
     fig_weekly.update_xaxes(
         title_text="Week starting (Saturday)", row=2, col=1
@@ -183,6 +189,9 @@ else:
     )
 
     st.caption(
+        "Top panel: anomalous rate, the share of scored measurements. "
+        "Bottom panel: blocked rate, the share of all observations across "
+        "protocol layers. "
         "`anomalous_rate` is CLIO's per-measurement verdict in OONI's "
         "vocabulary (ANOMALOUS) over all scored measurements of the test, "
         "including FAILED ones (only dnscheck and psiphon have any). It "

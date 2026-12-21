@@ -967,3 +967,13 @@ Page, helper and test changes only. No asset, table or service was changed or re
 - **Smaller text fixes:** the welcome metric's help text is computed from the data in range instead of "761 days × 4 protocols"; the Methodology Data Sources row for Lumen reads "Synthetic (development only; used by no figure)".
 - **Freshness check of the per-app fact table against the 16 December 2026 rule change:** `marts.fact_protocol_blocking_summary` was last extracted 2026-12-16 17:05:44. For Telegram over 2023-06-01 to 2025-06-30, its `http_blocking_events` total is 1,722, which equals both the count of `is_blocking_signal` observations with an `http.` blocking detail and the count of BLOCKED HTTP-layer results in `int.ooni_experiment_results`. The table is not stale; no TD was added.
 - **Files changed:** `streamlit/components/trust.py`; `streamlit/pages/national_stress_observatory.py`; `streamlit/pages/protocol_intelligence.py`; `streamlit/pages/asn_behavioral_intelligence.py`; `streamlit/pages/welcome.py`; `streamlit/pages/methodology_statistical_guardrails.py`; `tests/test_layout_data_pass.py` (new); `tests/test_protocol_page_range.py` (table indices shifted by the new first table); this file.
+
+### 2026-12-21 — Display polish after package B (pages only, no rebuild)
+
+A live check after commit `7b83d5a` found four display problems; all four are fixed in the pages, with no asset, table or service touched.
+
+- **Weekly chart:** the legend is now horizontal above the plot (top margin 110) instead of on the right, and the y-axis titles are shortened to "Anomalous rate" and "Blocked rate" (still `.1%`). The first caption now begins with a line saying what each panel shows.
+- **Protocol Intelligence KPIs:** the four range KPIs and the four "Selected range" counts are laid out as 2 × 2 grids so labels and values no longer truncate or wrap (as TD-167).
+- **Dates:** the "Which days?" table and its CSV show `date_key` as a date, not a timestamp (display copy only; `df` is unchanged). The day-view table has no `date_key` column, and the ranking's `peak_stress_date` was already a date, so neither needed a change.
+- **Per-app info box:** its text now depends on the radio; the rate view no longer says "counts, not rates" and does not give the example date.
+- **Files changed:** `streamlit/pages/national_stress_observatory.py`; `streamlit/pages/protocol_intelligence.py`; `tests/test_layout_data_pass.py` (four tests added; no existing test changed); this file.

@@ -247,3 +247,65 @@ def test_asn_table_is_ordered_by_asn_number():
         "AS9999", "AS33771", "AS64500", "Unknown ASN",
     ]
     assert any("not a ranking of networks" in c.value for c in at.caption)
+
+
+# ------------------------------------------- display polish (2026-12-21)
+
+def test_weekly_legend_is_horizontal_and_axis_titles_are_short():
+    at = _weekly_run(_weekly_stub())
+    assert not at.exception
+    layout = _weekly_fig(at)["layout"]
+    assert layout["legend"]["orientation"] == "h"
+    assert layout["legend"]["y"] > 1
+    assert layout["yaxis"]["title"]["text"] == "Anomalous rate"
+    assert layout["yaxis2"]["title"]["text"] == "Blocked rate"
+    assert layout["margin"]["t"] >= 100
+    assert any(
+        c.value.startswith("Top panel: anomalous rate, the share of scored "
+                           "measurements. Bottom panel: blocked rate")
+        for c in at.caption
+    )
+
+
+def test_protocol_kpi_labels_render_in_two_wide_rows():
+    at = _protocol_run()
+    assert not at.exception
+    labels = [m.label for m in at.metric]
+    assert labels[:4] == [
+        "Protocols monitored in range",
+        "Protocol-level shift days in range",
+        "Single-network anomaly days in range",
+        "Peak stress in range",
+    ]
+    assert labels[6:10] == [
+        "Protocol-level shift days",
+        "Single-network anomaly days",
+        "Normal days",
+        "Insufficient-data days",
+    ]
+    # No four-wide column row (weight 0.25): every KPI row is two wide.
+    assert all(c.proto.weight >= 0.33 for c in at.columns)
+
+
+def test_which_days_dates_have_no_time_part():
+    from datetime import date, datetime
+
+    at = _protocol_run()
+    assert not at.exception
+    values = list(at.dataframe[0].value["date_key"])
+    assert values
+    assert all(type(v) is date and not isinstance(v, datetime) for v in values)
+
+
+def test_per_app_info_text_depends_on_the_radio():
+    at = _protocol_run()
+    assert any("counts, not rates" in i.value for i in at.info)
+
+    at.radio(key="per_app_measure").set_value("Blocking-signal rate")
+    at = _protocol_run(at)
+    assert not at.exception
+    info = [i.value for i in at.info if "(TD-95)." in i.value]
+    assert len(info) == 1
+    assert "counts, not rates" not in info[0]
+    assert "(2025-06-01 for June 2025)" not in info[0]
+    assert "totals over the selected range, not monthly values" in info[0]
