@@ -176,6 +176,116 @@ st.divider()
 
 
 # ============================================================
+# DEFINITIONS FOR REPRODUCTION
+# ============================================================
+
+st.subheader("Definitions for reproduction")
+
+with st.expander("Formulas, thresholds and sources"):
+    st.markdown("""
+Each definition below gives the formula, the thresholds with their units, and the source file in the public repository. Values are those of the pipeline as published; if they change, this section and 'Corrections and rule changes' are updated together.
+
+**Signal rate** (one network, one protocol, one test family, one day)
+
+The confidence-weighted share of the day's observations that are blocking signals. Observations set aside upstream by OONI's zero-accuracy rules are not counted.
+
+- Formula: `signal_rate = SUM(confidence_score of blocking-signal observations, a missing score counted as 0) / COUNT(observations)`
+- Units: a share between 0 and 1.
+- Source: `Bruin/assets/features/protocol_daily_signals.sql:351-354` (`confidence_weighted_interference`) and `:458` (`signal_rate`).
+
+**30-day baseline and z-score**
+
+The baseline is the plain mean of the signal rate on the same network, protocol and test family over the 30 calendar days before the day, the day itself excluded. Days with no measurements are not counted. The z-score divides the day's difference from that baseline by a spread that cannot fall below a floor.
+
+- Baseline: `baseline_signal_rate_30d = AVG(signal_rate)` over `RANGE BETWEEN 30 PRECEDING AND 1 PRECEDING` (days); `baseline_days_30d` is the number of those days with data. A 90-day window (`90 PRECEDING AND 1 PRECEDING`) is computed the same way.
+- Spread: `s = GREATEST(COALESCE(sd_30 if above 1e-9, sd_90 if above 1e-9, 0), 0.0005)`, where `sd_30` and `sd_90` are sample standard deviations (`STDDEV_SAMP`) of the signal rate over the 30-day and 90-day windows.
+- z-score: `signal_zscore_30d = (signal_rate - baseline_signal_rate_30d) / s`, signed, in standard deviations.
+- Thresholds: spread floor 0.0005 and equality tolerance 1e-9, both in signal-rate units.
+- Source: `Bruin/assets/features/protocol_daily_signals.sql:278-286` (thresholds), `:466-487` (windows), `:489-501` (spread), `:566-570` (z-score).
+
+**Data-quality flags** (one network, one protocol, one test family, one day)
+
+- Low sample: `measurement_count < 5` (measurements that day). Source `Bruin/assets/features/protocol_daily_signals.sql:280`, `:582`.
+- Sparse window: `baseline_days_30d < 7` (days with data in the 30-day window). Source `:281`, `:583`.
+- Zero variance: at least 2 days with data in the 30-day window, the 30-day and 90-day standard deviations both missing or at most 1e-9, and the day's signal rate differing from the 30-day baseline by more than 1e-9. Source `:502-510`.
+- Onset from a flat history: zero variance, and the signal rate above the 30-day baseline by more than 1e-9. Source `:585-588`.
+- High unknown share: `unknown_rate_for_flags >= 0.50`, where `unknown_rate_for_flags = (UNKNOWN observations - messaging timeouts) / observations`. For app tests (test family messaging), HTTP and DNS timeouts are not counted as unknown. Source `:327-331`, `:452-455`, `:589`.
+- Sample-quality score (used by the confidence badge), between 0 and 1: `LEAST(1, 0.50 * LEAST(1, measurements / 30) + 0.30 * LEAST(1, observations / 100) + 0.20 * (1 - unknown_rate_for_flags))`. Source `:576-581`.
+
+**Network-day labels** (one network, one protocol, one test family, one day)
+
+The rules are tested in this order; the first that applies sets the label. `z` is `signal_zscore_30d`; blocking signals are that network-day's own count of blocking-signal observations (`blocking_signal_events`).
+
+1. TCP: `NO_BLOCKING_STATE_MEASURABLE`.
+2. Sparse window: `INSUFFICIENT_BASELINE`.
+3. Low sample: `LOW_SAMPLE`.
+4. Onset from a flat history with at least 3 blocking signals: `ONSET_FROM_FLAT_BASELINE`.
+5. Onset from a flat history with fewer: `ISOLATED_SIGNAL`.
+6. Zero variance: `ZERO_VARIANCE`.
+7. No z-score: `INVALID_STATISTICS` (defensive; no row reaches it).
+8. `z >= 2` with fewer than 3 blocking signals: `ISOLATED_SIGNAL`.
+9. `z >= 3`: `SEVERE_ELEVATION`.
+10. `z >= 2`: `ELEVATED`.
+11. `z <= -2`: `BELOW_BASELINE`.
+12. Otherwise: `NORMAL_RANGE`.
+
+Thresholds: ELEVATED at a z-score of 2, SEVERE_ELEVATION at 3 (standard deviations); at least 3 blocking-signal observations for ELEVATED, SEVERE_ELEVATION and ONSET_FROM_FLAT_BASELINE. Source: `Bruin/assets/intelligence/protocol_signal_regimes.sql:95-104` (thresholds), `:127-146` (rules); `Bruin/assets/features/protocol_daily_signals.sql:319` (`blocking_signal_events`).
+
+**Stress score** (0 to 100, one network-day)
+
+- Statistically valid network-days (not TCP, sparse window, low sample or zero variance, and with a z-score): `LEAST(100, 100 * GREATEST(z, 0) / 5)`. It reaches 100 at a z-score of 5, and a fall below baseline scores 0: the score counts rises only.
+- `ONSET_FROM_FLAT_BASELINE`: a fixed 100.
+- `ISOLATED_SIGNAL`: a fixed `100 * 2 / 5 = 40`.
+- TCP, and any other network-day that is not statistically valid: no score.
+- Source: `Bruin/assets/intelligence/protocol_signal_regimes.sql:106-117` (statistically valid), `:161-177` (score).
+
+The national day's stress on Protocol Intelligence is the highest stress among the network-days that set the day's state: on an ELEVATED, SEVERE_ELEVATION or single-network day, the escalated network-days of the test family that set it; on other days, that family's network-days that are neither escalated nor `ISOLATED_SIGNAL`. Source: `Bruin/assets/reporting/protocol_interference_trends_mart.sql:297-305`, `:470-475`.
+
+**National protocol-day state** (one protocol, one day; shown on Protocol Intelligence)
+
+Network-days count as escalated when labelled `SEVERE_ELEVATION`, `ELEVATED` or `ONSET_FROM_FLAT_BASELINE`. For each test family, four shares of the family's observations are computed, each weighting network-days by their observation count:
+
+- severe share: observations in `SEVERE_ELEVATION` network-days;
+- elevated share: observations in escalated network-days;
+- insufficient share: observations in `LOW_SAMPLE`, `ZERO_VARIANCE`, `INSUFFICIENT_BASELINE` or `INVALID_STATISTICS` network-days;
+- below-baseline share: observations in `BELOW_BASELINE` network-days.
+
+`ISOLATED_SIGNAL` is in none of these shares. Across families the highest severe, elevated and below-baseline share is used, and the lowest insufficient share. The rules are tested in this order:
+
+1. Every family's observations all in `NO_BLOCKING_STATE_MEASURABLE` network-days: `NO_BLOCKING_STATE_MEASURABLE`.
+2. Severe share at least 0.01: `SEVERE_ELEVATION`.
+3. Elevated share at least 0.02: `ELEVATED`.
+4. Insufficient share at least 0.50 in every family: `INSUFFICIENT_DATA`.
+5. Below-baseline share at least 0.02: `BELOW_BASELINE`.
+6. Otherwise: `NORMAL_RANGE`.
+
+A `SEVERE_ELEVATION` or `ELEVATED` day keeps that state only when the test family that set it (the family with the highest share for that state, ties to the larger observation count) has 2 or more escalated networks that day; with exactly 1 it is `SINGLE_NETWORK_ANOMALY`. Units: shares between 0 and 1 of a family's observations; network counts in distinct networks (ASNs). Source: `Bruin/assets/reporting/protocol_interference_trends_mart.sql:147-174` (thresholds), `:221-240` (escalated), `:246-309` (shares and network counts), `:384-440` (roll-up and rules), `:442-462` (network-count split).
+
+**Confidence badge**
+
+See "How the confidence badge is decided" above. Source: `Bruin/assets/intelligence/protocol_signal_regimes.sql:196-212` (network-day) and `Bruin/assets/reporting/protocol_interference_trends_mart.sql:326-355`, `:476-484` (national day).
+
+**Weekly series** (one app test, one week; shown on Weekly Signal by App)
+
+- Week: seven days from a Saturday, `DATE_TRUNC(measurement_date, WEEK(SATURDAY))`.
+- Anomalous rate: `ANOMALOUS measurements / measurements with a verdict`. Measurements with no verdict, including those set aside by OONI's zero-accuracy rules, are left out; FAILED measurements stay in the denominator.
+- Blocked rate: `BLOCKED observations / observations`, across all protocol layers of the test. Observations set aside by OONI's zero-accuracy rules are left out of both.
+- 12-week z-score: `(rate - mean rate of the 12 weeks before) / GREATEST(sample standard deviation of those weeks, 0.0005)`, a missing deviation counted as 0, over `RANGE BETWEEN 84 PRECEDING AND 1 PRECEDING` (days), so a missing week shortens the window. Computed for each rate.
+- Sparse-baseline flag: fewer than 7 weeks with data in the 12-week window.
+- Low-sample flag: fewer than 5 scored measurements in the week (anomalous rate) or fewer than 5 observations (blocked rate).
+- Source: `Bruin/assets/features/ooni_weekly_signals.sql:209-217` (thresholds), `:219-268` (rates), `:270-306` (window and spread), `:322-341` (z-scores and flags).
+
+**Network blocking-signal rate and bands**
+
+See the paragraph beginning "On the Network Measurement Profiles page" under "Rolling Baseline Windows" above. Source: `Bruin/assets/reporting/asn_behavior_profile_mart.sql:230-246` (bands and evidence minimums), `:286-299` (country rate), `:537-541` (network rate), `:554-589` (ratio and band).
+
+**Onsets early in the data.** The data begins on 1 June 2023; earlier OONI measurements were not ingested. A first rise from a flat history in June or July 2023 is therefore measured against at most the weeks since the data began, not against the network's full history. For example, the peak stress of 100 on 29 June 2023 (http) is one network's onset against a 28-day history that starts on the data's first day.
+""")
+
+st.divider()
+
+
+# ============================================================
 # RETIRED CORRELATION WORK (ADR-0016)
 # ============================================================
 
@@ -197,16 +307,14 @@ st.subheader("Guardrail Thresholds")
 
 rules = pd.DataFrame({
     "Guardrail": [
-        "Minimum rolling observations",
         "Zero variance rejection",
         "Sparse baseline rejection",
         "Low sample suppression",
         "Minimum blocking-signal observations for ELEVATED / SEVERE"
     ],
     "Threshold": [
-        "18+ observations",
-        "stddev > 0",
-        "7+ baseline days (min_baseline_days_30d, protocol_daily_signals.sql)",
+        "30-day and 90-day baseline standard deviations both at most 1e-9 (signal-rate units), with 2+ days of data in the 30-day window (zero_variance_flag, protocol_daily_signals.sql)",
+        "7+ days with data in the 30-day baseline window (min_baseline_days_30d, protocol_daily_signals.sql)",
         "5+ measurements/day (min_measurements_per_day, protocol_daily_signals.sql)",
         "3+ blocking-signal observations on one network's day (min_blocking_signals_for_elevation, protocol_signal_regimes.sql); fewer gives ISOLATED_SIGNAL"
     ]
@@ -227,35 +335,76 @@ st.divider()
 
 st.subheader("Protocol Regime Classification")
 
-regimes = pd.DataFrame({
-    "Regime": [
+st.markdown("**Protocol-day states (national, shown on Protocol Intelligence)**")
+
+protocol_day_states = pd.DataFrame({
+    "State": [
         "NORMAL_RANGE",
         "ELEVATED",
         "SEVERE_ELEVATION",
         "SINGLE_NETWORK_ANOMALY",
         "INSUFFICIENT_DATA",
         "BELOW_BASELINE",
-        "ONSET_FROM_FLAT_BASELINE",
-        "ISOLATED_SIGNAL",
         "NO_BLOCKING_STATE_MEASURABLE"
     ],
     "Meaning": [
-        "Anomaly rate within its normal range",
-        "Anomaly rate moderately above baseline",
-        "Anomaly rate strongly above baseline",
+        "No test family reaches a severe, elevated, insufficient-data or below-baseline share",
+        "Escalated network-days hold at least 0.02 of a test family's observations, with 2+ escalated networks in that family",
+        "SEVERE_ELEVATION network-days hold at least 0.01 of a test family's observations, with 2+ escalated networks in that family",
         "Exactly one network escalated on the day; not evidence of a protocol-wide change",
-        "Evidence too sparse",
-        "Anomaly rate below baseline",
-        "First day a normally flat series rises, with 3+ blocking-signal observations (medium confidence)",
-        "Large z-score resting on fewer than 3 blocking-signal observations (low confidence)",
+        "In every test family, at least 0.50 of the observations are in network-days with too little evidence",
+        "BELOW_BASELINE network-days hold at least 0.02 of a test family's observations",
         "TCP: a block can only appear as a timeout, recorded as a connection failure, so this layer cannot register interference"
     ]
 })
 
 st.dataframe(
-    regimes,
+    protocol_day_states,
     use_container_width=True,
     hide_index=True
+)
+
+st.markdown("**Network-day labels (one network on one day; they feed the national state)**")
+
+network_day_labels = pd.DataFrame({
+    "Label": [
+        "NORMAL_RANGE",
+        "ELEVATED",
+        "SEVERE_ELEVATION",
+        "BELOW_BASELINE",
+        "ONSET_FROM_FLAT_BASELINE",
+        "ISOLATED_SIGNAL",
+        "INSUFFICIENT_BASELINE",
+        "LOW_SAMPLE",
+        "ZERO_VARIANCE",
+        "INVALID_STATISTICS",
+        "NO_BLOCKING_STATE_MEASURABLE"
+    ],
+    "Meaning": [
+        "z-score between -2 and 2",
+        "z-score 2 or more (below 3), with 3+ blocking-signal observations",
+        "z-score 3 or more, with 3+ blocking-signal observations",
+        "z-score -2 or less",
+        "First day a normally flat series rises, with 3+ blocking-signal observations (medium confidence)",
+        "z-score 2 or more, or a first rise from a flat history, resting on fewer than 3 blocking-signal observations (low confidence)",
+        "Fewer than 7 days with data in the 30-day baseline window",
+        "Fewer than 5 measurements that day",
+        "A fall from a flat 30-day and 90-day history",
+        "No z-score. Defensive; no row reaches it",
+        "TCP: a block can only appear as a timeout, recorded as a connection failure, so this layer cannot register interference"
+    ]
+})
+
+st.dataframe(
+    network_day_labels,
+    use_container_width=True,
+    hide_index=True
+)
+
+st.caption(
+    "The same names (for example ELEVATED) are used at both levels; a "
+    "protocol-day is ELEVATED or SEVERE only when two or more networks are "
+    "escalated on the same day."
 )
 
 st.divider()
@@ -277,6 +426,37 @@ Interpretation should always be paired with:
 - legal context
 - public incident chronology
 - independent technical verification
+""")
+
+st.divider()
+
+
+# ============================================================
+# VALIDATION STATUS
+# ============================================================
+
+st.subheader("Validation status")
+
+st.markdown("""
+**Checked against an outside reference**
+
+- **DNS canary (TD-68).** The claim of DNS interference signals on 25 June 2024 was compared with OONI's public measurement API. The signals came from Signal's health-check hostname, uptime.signal.org, which is designed to resolve to 127.0.0.1, and OONI's Signal-test author confirmed that such results are normal. Result: the claim was retracted; the corrected count is 0.
+- **TLS handshake fix (TD-72; decision log, 1 August 2026).** CLIO's TLS results were compared with OONI's raw measurements through OONI's public API. Result: 100 of 100 sampled reclassified observations matched OONI's raw handshake data; of the 361 TLS observations then classified BLOCKED, 281 agreed with OONI's anomaly flag, and OONI's scoring gave the other 80 zero accuracy. Those were later excluded (ADR-0017).
+- **OONI agreement check (ADR-0013, TD-100).** Compares CLIO's per-measurement verdicts for Signal, WhatsApp, Telegram and Psiphon with OONI's published classification, fetched from OONI's public API: a fixed panel of 144 measurements plus a rotating sample. It runs only when started by hand; it has no schedule. OONI's classification shares CLIO's vantage point, so a disagreement is a prompt to investigate, not proof that CLIO is wrong. Its first audits led to fixes for WhatsApp (TD-105) and found Telegram in agreement on 47 of 47 matched measurements (TD-101).
+- **Zero-accuracy rules (ADR-0017).** CLIO's rules for setting aside unreliable measurements are taken from OONI's current scoring code, pinned to a commit. OONI's stored per-measurement scores are used as a check; the known disagreement (three Signal measurements with no stored score) is recorded.
+- **Documented differences from OONI's scorer.** Psiphon (TD-125): CLIO records a failed bootstrap as FAILED where OONI's scorer reports an anomaly, 863 measurements; kept by decision. Telegram (TD-185; decision log, 16 December 2026): CLIO flags a measurement only when every endpoint failed; OONI's rule flags 419 more of 50,905 scored measurements, all partial failures, and none the other way.
+
+**Not independently validated**
+
+- the stress score, including its fixed values for onsets and isolated signals;
+- the network-day thresholds (the z-score cut-offs, the minimum of 3 blocking signals, the minimum baseline days and measurements, the spread floor);
+- the 2-network rule for a national shift, and the share thresholds of the national state;
+- the confidence-badge thresholds;
+- the weekly z-scores and their flags;
+- the network blocking-signal rates and their bands;
+- DNSCheck verdicts: OONI has no scorer for this test, so the agreement check cannot compare them (ADR-0013).
+
+Internal consistency checks (row counts, before-and-after comparisons, contract tests) confirm that the pipeline does what its code says; they do not show that its thresholds are right.
 """)
 
 st.divider()
@@ -388,7 +568,7 @@ known-bad-probe-version exclusion, not a genuine disagreement.
 """)
 
 st.warning("""
-A November 2026 re-check (ADR-0017) found that these 80 measurements had been explained against OONI's records but never excluded from CLIO's counts, and that CLIO's copy of OONI's discard rules was out of date. CLIO now applies OONI's current zero-accuracy rules at both measurement and observation level: 90 of the 361 TLS observations are excluded, and 271 remain classified BLOCKED.
+A November 2026 re-check (ADR-0017) found that these 80 measurements had been explained against OONI's records but never excluded from CLIO's counts, and that CLIO's copy of OONI's discard rules was out of date. CLIO now applies OONI's current zero-accuracy rules at both measurement and observation level: 90 of the 361 TLS observations are excluded, and 271 remain classified BLOCKED. The August and November figures (80 and 90 of 361) come from different checks: the first traced disagreements to OONI's known-bad-probe rules as they stood in August 2026, the second applies OONI's current zero-accuracy rules (ADR-0017).
 """)
 
 st.info("""

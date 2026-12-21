@@ -103,13 +103,13 @@ def test_range_kpis_ranking_and_day_view_default():
     assert kpi_labels == [
         "Protocols monitored in range",
         "Protocol-level shift days in range",
-        "Single-network anomaly days in range",
+        "Single-network days in range",
         "Peak stress in range",
     ]
     assert not any(any(ch.isdigit() for ch in label) for label in kpi_labels)
     assert metrics["Protocols monitored in range"] == "4"
     assert metrics["Protocol-level shift days in range"] == "1"
-    assert metrics["Single-network anomaly days in range"] == "2"
+    assert metrics["Single-network days in range"] == "2"
     assert metrics["Peak stress in range"] == "100.00"
 
     captions = [c.value for c in at.caption]

@@ -202,7 +202,7 @@ k2.metric(
     ),
 )
 k3.metric(
-    "Single-network anomaly days in range",
+    "Single-network days in range",
     f"{(df['protocol_state'] == 'SINGLE_NETWORK_ANOMALY').sum()}",
     help=(
         "Days when exactly one network was escalated: real at that network, "

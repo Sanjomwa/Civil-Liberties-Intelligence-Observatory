@@ -111,12 +111,12 @@ else:
 
     _panels = [
         (
-            1, "anomalous_rate", "Anomalous rate (CLIO verdict, OONI vocabulary)",
+            1, "anomalous_rate", "Anomalous rate",
             dict(color="#5B8DEF", width=2),
             ["anomalous_sparse_baseline_flag", "anomalous_low_sample_flag"],
         ),
         (
-            2, "blocked_rate", "Blocked rate (BLOCKED classification)",
+            2, "blocked_rate", "Blocked rate",
             dict(color="#E8593C", width=2),
             ["blocked_sparse_baseline_flag", "blocked_low_sample_flag"],
         ),
@@ -146,7 +146,7 @@ else:
                 x=_flag_df["week_start_date"],
                 y=_flag_df[_col],
                 mode="markers",
-                name="Flagged week (sparse baseline or low sample)",
+                name="Flagged week",
                 legendgroup="flagged_week",
                 showlegend=(_row == 1),
                 marker=dict(
@@ -164,13 +164,13 @@ else:
         f"{weekly_protocol}: OONI Weekly Signal"
     )
 
-    # Horizontal legend above the plot so it does not squeeze the panels;
-    # top margin leaves room for the title and the legend line.
+    # Horizontal legend below the plot, under the x-axis title, so it
+    # neither squeezes the panels nor wraps over the chart title.
     fig_weekly.update_layout(
         height=560,
-        margin=dict(l=40, r=40, t=110, b=40),
+        margin=dict(l=40, r=40, t=60, b=100),
         legend=dict(
-            orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0,
+            orientation="h", yanchor="top", y=-0.15, xanchor="left", x=0,
         ),
     )
     fig_weekly.update_yaxes(

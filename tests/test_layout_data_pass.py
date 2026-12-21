@@ -254,12 +254,20 @@ def test_asn_table_is_ordered_by_asn_number():
 def test_weekly_legend_is_horizontal_and_axis_titles_are_short():
     at = _weekly_run(_weekly_stub())
     assert not at.exception
-    layout = _weekly_fig(at)["layout"]
+    fig = _weekly_fig(at)
+    layout = fig["layout"]
+    # Package C (2026-12-21): legend below the plot, short trace names.
     assert layout["legend"]["orientation"] == "h"
-    assert layout["legend"]["y"] > 1
+    assert layout["legend"]["yanchor"] == "top"
+    assert layout["legend"]["y"] < 0
+    assert layout["legend"]["xanchor"] == "left"
+    assert layout["legend"]["x"] == 0
+    assert layout["margin"]["t"] <= 60
+    assert layout["margin"]["b"] >= 100
+    shown = [t["name"] for t in fig["data"] if t.get("showlegend", True)]
+    assert shown == ["Anomalous rate", "Flagged week", "Blocked rate"]
     assert layout["yaxis"]["title"]["text"] == "Anomalous rate"
     assert layout["yaxis2"]["title"]["text"] == "Blocked rate"
-    assert layout["margin"]["t"] >= 100
     assert any(
         c.value.startswith("Top panel: anomalous rate, the share of scored "
                            "measurements. Bottom panel: blocked rate")
@@ -274,7 +282,7 @@ def test_protocol_kpi_labels_render_in_two_wide_rows():
     assert labels[:4] == [
         "Protocols monitored in range",
         "Protocol-level shift days in range",
-        "Single-network anomaly days in range",
+        "Single-network days in range",
         "Peak stress in range",
     ]
     assert labels[6:10] == [
