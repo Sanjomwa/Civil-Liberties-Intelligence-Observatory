@@ -185,6 +185,8 @@ with st.expander("Formulas, thresholds and sources"):
     st.markdown("""
 Each definition below gives the formula, the thresholds with their units, and the source file in the public repository. Values are those of the pipeline as published; if they change, this section and 'Corrections and rule changes' are updated together.
 
+Line numbers refer to commit 6c0bb3f of the public repository; the SQL files they cite are unchanged at e368436.
+
 **Signal rate** (one network, one protocol, one test family, one day)
 
 The confidence-weighted share of the day's observations that are blocking signals. Observations set aside upstream by OONI's zero-accuracy rules are not counted.
@@ -313,7 +315,7 @@ rules = pd.DataFrame({
         "Minimum blocking-signal observations for ELEVATED / SEVERE"
     ],
     "Threshold": [
-        "30-day and 90-day baseline standard deviations both at most 1e-9 (signal-rate units), with 2+ days of data in the 30-day window (zero_variance_flag, protocol_daily_signals.sql)",
+        "30-day and 90-day baseline standard deviations both at most 1e-9 (signal-rate units), with 2+ days of data in the 30-day window, and the day's rate more than 1e-9 from the 30-day baseline (zero_variance_flag, protocol_daily_signals.sql). A rise on such a day is labelled ONSET_FROM_FLAT_BASELINE or ISOLATED_SIGNAL instead",
         "7+ days with data in the 30-day baseline window (min_baseline_days_30d, protocol_daily_signals.sql)",
         "5+ measurements/day (min_measurements_per_day, protocol_daily_signals.sql)",
         "3+ blocking-signal observations on one network's day (min_blocking_signals_for_elevation, protocol_signal_regimes.sql); fewer gives ISOLATED_SIGNAL"
@@ -441,7 +443,7 @@ st.markdown("""
 **Checked against an outside reference**
 
 - **DNS canary (TD-68).** The claim of DNS interference signals on 25 June 2024 was compared with OONI's public measurement API. The signals came from Signal's health-check hostname, uptime.signal.org, which is designed to resolve to 127.0.0.1, and OONI's Signal-test author confirmed that such results are normal. Result: the claim was retracted; the corrected count is 0.
-- **TLS handshake fix (TD-72; decision log, 1 August 2026).** CLIO's TLS results were compared with OONI's raw measurements through OONI's public API. Result: 100 of 100 sampled reclassified observations matched OONI's raw handshake data; of the 361 TLS observations then classified BLOCKED, 281 agreed with OONI's anomaly flag, and OONI's scoring gave the other 80 zero accuracy. Those were later excluded (ADR-0017).
+- **TLS handshake fix (TD-72; decision log, 1 August 2026).** CLIO's TLS results were compared with OONI's raw measurements through OONI's public API. Result: 100 of 100 sampled reclassified observations matched OONI's raw handshake data; of the 361 TLS observations then classified BLOCKED, 281 agreed with OONI's anomaly flag, and OONI's scoring gave the other 80 zero accuracy. In November 2026 CLIO adopted OONI's current zero-accuracy rules (ADR-0017), which now exclude 90 of the 361.
 - **OONI agreement check (ADR-0013, TD-100).** Compares CLIO's per-measurement verdicts for Signal, WhatsApp, Telegram and Psiphon with OONI's published classification, fetched from OONI's public API: a fixed panel of 144 measurements plus a rotating sample. It runs only when started by hand; it has no schedule. OONI's classification shares CLIO's vantage point, so a disagreement is a prompt to investigate, not proof that CLIO is wrong. Its first audits led to fixes for WhatsApp (TD-105) and found Telegram in agreement on 47 of 47 matched measurements (TD-101).
 - **Zero-accuracy rules (ADR-0017).** CLIO's rules for setting aside unreliable measurements are taken from OONI's current scoring code, pinned to a commit. OONI's stored per-measurement scores are used as a check; the known disagreement (three Signal measurements with no stored score) is recorded.
 - **Documented differences from OONI's scorer.** Psiphon (TD-125): CLIO records a failed bootstrap as FAILED where OONI's scorer reports an anomaly, 863 measurements; kept by decision. Telegram (TD-185; decision log, 16 December 2026): CLIO flags a measurement only when every endpoint failed; OONI's rule flags 419 more of 50,905 scored measurements, all partial failures, and none the other way.
@@ -568,7 +570,7 @@ known-bad-probe-version exclusion, not a genuine disagreement.
 """)
 
 st.warning("""
-A November 2026 re-check (ADR-0017) found that these 80 measurements had been explained against OONI's records but never excluded from CLIO's counts, and that CLIO's copy of OONI's discard rules was out of date. CLIO now applies OONI's current zero-accuracy rules at both measurement and observation level: 90 of the 361 TLS observations are excluded, and 271 remain classified BLOCKED. The August and November figures (80 and 90 of 361) come from different checks: the first traced disagreements to OONI's known-bad-probe rules as they stood in August 2026, the second applies OONI's current zero-accuracy rules (ADR-0017).
+A November 2026 re-check (ADR-0017) found that these 80 observations had been explained against OONI's records but never excluded from CLIO's counts, and that CLIO's copy of OONI's discard rules was out of date. CLIO now applies OONI's current zero-accuracy rules at both measurement and observation level: 90 of the 361 TLS observations are excluded, and 271 remain classified BLOCKED. The August and November figures (80 and 90 of 361) come from different checks: the first traced disagreements to OONI's known-bad-probe rules as they stood in August 2026, the second applies OONI's current zero-accuracy rules (ADR-0017).
 """)
 
 st.info("""

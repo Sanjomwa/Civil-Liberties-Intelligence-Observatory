@@ -989,3 +989,16 @@ A methodology review found that the dashboard did not define its figures precise
 - **TLS figures (80 / 87 / 90 of 361):** one read-only count of the 361 TLS observations classified BLOCKED in `int.ooni_experiment_results`, by test version and `ooni_zero_accuracy_rule_id`, gave 90 excluded: 74 at Signal test version 0.2.0 (SIG-B3 68, SIG-B4 6), 13 at 0.2.3 (SIG-B3) and 3 at 0.2.4 (SIG-B2). The August check recorded 80 (67 at 0.2.0, 13 at 0.2.3) from OONI's stored scores; 87 is the count under CLIO's earlier measurement-level gate. The records do not show which of today's 90 were among August's 80, so the gap is described, not explained. The page adds the approved sentence that the August and November figures come from different checks; 87 is not in the public text.
 - **Display:** the weekly chart's legend entries are now "Anomalous rate", "Blocked rate" and "Flagged week", and the legend sits below the plot (`y = -0.15`, top margin 60, bottom 100). The Protocol Intelligence KPI "Single-network anomaly days in range" is now "Single-network days in range" (value and help text unchanged).
 - **Files changed:** `streamlit/pages/methodology_statistical_guardrails.py`; `streamlit/pages/national_stress_observatory.py`; `streamlit/pages/protocol_intelligence.py`; `tests/test_definitions_validation.py` (new); `tests/test_layout_data_pass.py` (legend and KPI assertions); `tests/test_protocol_page_range.py` (KPI label); this file.
+
+### 2026-12-21 — Package C text fixes (item 95b)
+
+Text only; no asset, table or SQL file changed, no rebuild, no query.
+
+- **Validation status, TLS line:** no longer says the August 80 "were later excluded" (proven only for the 67 at Signal test version 0.2.0, not the 13 at 0.2.3); it now says CLIO adopted OONI's current zero-accuracy rules in November 2026 (ADR-0017), which exclude 90 of the 361.
+- **Guardrail row "Zero variance rejection":** now states the third condition (the day's rate more than 1e-9 from the 30-day baseline) and that a rise on such a day is labelled ONSET_FROM_FLAT_BASELINE or ISOLATED_SIGNAL.
+- **Definitions for reproduction:** a line states that line numbers refer to commit 6c0bb3f. `git diff --stat 6c0bb3f e368436 -- Bruin/` printed nothing, so the cited SQL files are unchanged at e368436.
+- **November TLS warning:** "these 80 measurements" is now "these 80 observations" (they are TLS rows).
+- **TD-185 description:** no longer says the size of the Telegram difference is not measured; it points to P1B-013.
+- **TD-185 trigger column:** "P1A-011 with a dedicated `raw_test_keys` measurement" is now "P1A-011 settled (P1B-013)".
+- **Agreement-check workflow header comment:** no longer says `config/panel.json` is empty; it records 144 entries (read from `entries`, schema version 2) and dispatch-only by decision (ADR-0013, 2026-08-30). Trigger, jobs and steps unchanged.
+- **Files changed:** `streamlit/pages/methodology_statistical_guardrails.py`; `docs/02-architecture/technical-debt-inventory.md` (TD-185 only); `.github/workflows/ooni-agreement-check.yml` (header comment only); `tests/test_definitions_validation.py` (one test added); this file.

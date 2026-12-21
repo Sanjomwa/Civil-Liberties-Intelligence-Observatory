@@ -102,3 +102,12 @@ def test_new_sections_name_no_asn():
     start = text.index('st.subheader("Definitions for reproduction")')
     end = text.index('st.subheader("Corrections and rule changes")')
     assert not re.search(r"\bAS\d+", text[start:end])
+
+
+def test_package_c_text_fixes():
+    text = _text()
+    assert "Those were later excluded" not in text
+    assert "which now exclude 90 of the 361" in text
+    assert "Line numbers refer to commit 6c0bb3f" in text
+    assert "these 80 measurements" not in text
+    assert "the day's rate more than 1e-9 from the 30-day baseline" in text

@@ -7,11 +7,11 @@ name: OONI Agreement Check
 # `baseline` mode (the wide, one-off per-test-type audits) is invoked
 # manually via the harness script directly, not through this workflow.
 #
-# Dispatch-only for now, by design: config/panel.json is empty until the
-# later, separate baseline sessions (whatsapp/telegram/dnscheck) populate
-# it, so a scheduled run today would only ever exercise the rotating-sample
-# half. The weekly schedule below is commented out on purpose -- enabling it
-# is a one-line uncomment once the panel has real entries, not a rebuild.
+# Dispatch-only by decision (ADR-0013 Status, 2026-08-30): the panel in
+# config/panel.json holds 144 entries (signal/whatsapp/telegram/psiphon;
+# TD-100), and runs are started by hand after new data is ingested or the
+# classification SQL changes. The weekly schedule below stays commented
+# out; enabling it is a one-line uncomment, not a rebuild.
 #
 # "on":
 #   schedule:
