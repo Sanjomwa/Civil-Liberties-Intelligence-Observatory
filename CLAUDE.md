@@ -90,6 +90,16 @@ On 2026-11-27 ACLED sent formal notice that any use in which AI systems interact
 
 **Any change to an asset's `@bruin` header (its checks, `depends` or materialization), any added or removed asset, and any test that names an asset table must regenerate the OONI check-coverage page in the same change:** run `python Bruin/scripts/check_coverage/render_coverage.py` and include `docs/02-architecture/ooni-check-coverage.md` and `docs/02-architecture/ooni-check-coverage/check_grid.csv` in the change. `tests/test_check_coverage_page.py` fails in CI otherwise. Do not edit the page by hand. The one-page figure (`--figure`) is a dated snapshot; regenerate it only when asked.
 
+## How every session works (added 2026-12-23)
+
+- **Do what the prompt asks.** If you notice other work worth doing, list it at the end of your report and leave it alone.
+- **Testing:** the checks a prompt lists always run. Beyond those, run the tests for what you changed once, and the full offline suite once at the end. Don't benchmark, compare old and new, or re-run passing tests unless the prompt asks. For a risky change (a rebuild through `safe_materialize.py`, a classification change, a migration), check as much as you need to.
+- **Git is read-only.** Never run `git stash`, `git checkout`, `git restore`, `git reset`, or any other command that changes the working tree or the index.
+- **Every report starts** with the model and Claude Code version you ran on, and **ends** with the files you modified and a "What I did not do" line: anything you skipped, narrowed or could not finish, and why.
+- **When you're given several sources** (code, docs, records, earlier reports), say where they don't match.
+- **If a safeguard flags a message** and the session pauses or switches model, stop and report it. Don't continue on another model.
+- **Think independently.** Don't accept another agent's or advisor's claim or objection without checking it against the code; if you disagree, quote both in the report.
+
 ## Recommended reusable skills for this project
 
 Architecture review (read-only, module-boundary-first, flags open questions rather than assuming answers); methodology/dataset validation (trace a source end to end, rank inconsistencies by severity before proposing fixes); technical debt triage (itemize with location, severity, recommended action); ADR authoring; release preparation adapted to the Bruin/BigQuery deployment model; refactoring-under-test (require a golden-file test before touching classification logic). See `docs/00-overview/documentation-plan.md` for detail on each.
