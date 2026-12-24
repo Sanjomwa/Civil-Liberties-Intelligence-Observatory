@@ -150,7 +150,7 @@ Nationally, a protocol-level shift needs two or more networks escalated on the s
 
 For app tests, Telegram, WhatsApp and Signal are combined into one messaging series per protocol and network. A block on one app is therefore diluted by the other apps' measurements at that layer, strongly where the app is a small share: Telegram is about 3% of messaging DNS observations and about 19% of TLS. The weekly series on Weekly Signal by App and the app-block detector are computed per app and are not diluted this way.
 
-On the Network Measurement Profiles page, each network's figure is its blocking-signal rate: blocking signals per 1,000 observations from probes on that network, excluding TCP, pooled across protocols and test families. Bands compare it with the same rate for all of Kenya: High at 5 times or more, Above average at 2 to 5 times, Moderate at 1 to 2 times, Low below that. A network with fewer than 30 observed days or 1,000 observations is labelled Insufficient evidence. The bands were fixed before the rates were computed. They describe measurements, not what any network operator did.
+On the Network Measurement Profiles page, each network's figure is its blocking-signal rate: blocking signals per 1,000 observations from probes on that network, excluding TCP, pooled across protocols and test families. The page compares it with the same rate for all of Kenya and shows the ratio as a range: 5 times or more, 2 to 5 times, 1 to 2 times, or below it. A network with fewer than 30 observed days or 1,000 observations is labelled "Not enough tests to say". The ranges were fixed before the rates were computed. They describe measurements, not what any network operator did. Failed requests that aren't counted as blocking signals add nothing to the rate. They are shown beside it, with the worst week for a single app, because a network can have few blocking signals and still have had weeks in which most requests to one app failed.
 """)
 
 st.divider()
@@ -185,7 +185,7 @@ with st.expander("Formulas, thresholds and sources"):
     st.markdown("""
 Each definition below gives the formula, the thresholds with their units, and the source file in the public repository. Values are those of the pipeline as published; if they change, this section and 'Corrections and rule changes' are updated together.
 
-Line numbers refer to commit 6c0bb3f of the public repository; the SQL files they cite are unchanged at e368436.
+Line numbers refer to commit 6c0bb3f of the public repository; the SQL files they cite are unchanged at e368436, except asn_behavior_profile_mart.sql, whose line numbers refer to its version 9 (24 December 2026).
 
 **Signal rate** (one network, one protocol, one test family, one day)
 
@@ -277,9 +277,9 @@ See "How the confidence badge is decided" above. Source: `Bruin/assets/intellige
 - Low-sample flag: fewer than 5 scored measurements in the week (anomalous rate) or fewer than 5 observations (blocked rate).
 - Source: `Bruin/assets/features/ooni_weekly_signals.sql:209-217` (thresholds), `:219-268` (rates), `:270-306` (window and spread), `:322-341` (z-scores and flags).
 
-**Network blocking-signal rate and bands**
+**Network blocking-signal rate and ranges**
 
-See the paragraph beginning "On the Network Measurement Profiles page" under "Rolling Baseline Windows" above. Source: `Bruin/assets/reporting/asn_behavior_profile_mart.sql:230-246` (bands and evidence minimums), `:286-299` (country rate), `:537-541` (network rate), `:554-589` (ratio and band).
+See the paragraph beginning "On the Network Measurement Profiles page" under "Rolling Baseline Windows" above. Source: `Bruin/assets/reporting/asn_behavior_profile_mart.sql:281-301` (bands and evidence minimums), `:341-354` (country rate), `:686-690` (network rate), `:703-738` (ratio and band).
 
 **Onsets early in the data.** The data begins on 1 June 2023; earlier OONI measurements were not ingested. A first rise from a flat history in June or July 2023 is therefore measured against at most the weeks since the data began, not against the network's full history. For example, the peak stress of 100 on 29 June 2023 (http) is one network's onset against a 28-day history that starts on the data's first day.
 """)
@@ -455,7 +455,7 @@ st.markdown("""
 - the 2-network rule for a national shift, and the share thresholds of the national state;
 - the confidence-badge thresholds;
 - the weekly z-scores and their flags;
-- the network blocking-signal rates and their bands;
+- the network blocking-signal rates and their ranges;
 - DNSCheck verdicts: OONI has no scorer for this test, so the agreement check cannot compare them (ADR-0013).
 
 Internal consistency checks (row counts, before-and-after comparisons, contract tests) confirm that the pipeline does what its code says; they do not show that its thresholds are right.
@@ -473,6 +473,7 @@ st.subheader("Corrections and rule changes")
 st.markdown("""
 Newest first. Each entry names the public record that describes it in full.
 
+- **2026-12-24 — Failed requests shown on the network page (TD-190).** The page now shows failed requests that aren't counted as blocking signals. The labels High, Above average, Moderate and Low were replaced by the ratio itself. The rates have not changed.
 - **2026-12-20 — Network figure replaced (TD-189, ADR-0020).** Network Measurement Profiles now show each network's blocking signals per 1,000 observations compared with the same rate for all of Kenya, replacing a priority score that grew with measurement volume, used a hard-coded per-network prior and was scaled to one network. The old scores and bands are not comparable with the new ones.
 - **2026-12-19 — National state split by network count; stress counts rises only (TD-189).** A protocol-level shift now needs two or more networks escalated on the same day; 57 of 66 previously escalated protocol-days had exactly one such network and are now shown as single-network anomalies. A fall below baseline now scores a stress of 0, which changed 2,294 network-day values, all to 0.
 - **2026-12-16 — Plain-HTTP connection resets count as BLOCKED (TD-186).** A connection reset on a plain http:// request is now a blocking signal, applied to every past week. Telegram's blocked observations in the weekly series rose from 189 to 1,911 across 2023–2025 (WhatsApp from 392 to 406).

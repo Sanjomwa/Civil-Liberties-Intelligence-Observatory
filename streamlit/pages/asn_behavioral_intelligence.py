@@ -45,19 +45,63 @@ latest = df.iloc[0]
 
 # TD-189 (ADR-0020): display labels for the mart's score_band, which bands
 # each network's blocking-signal rate against the same rate for the whole
-# country (asn_behavior_profile_mart.sql v8). The bands describe
-# measurements, not what an operator did.
+# country. The bands describe measurements, not what an operator did.
+# TD-190: the labels state the ratio; the stored values are unchanged.
 SCORE_BAND_LABELS = {
-    "HIGH": "High (5× Kenya rate or more)",
-    "ELEVATED": "Above average (2–5× Kenya rate)",
-    "MODERATE": "Moderate (1–2× Kenya rate)",
-    "LOW": "Low (below Kenya rate)",
-    "INSUFFICIENT_EVIDENCE": "Insufficient evidence",
+    "HIGH": "5× the Kenya rate or more",
+    "ELEVATED": "2–5× the Kenya rate",
+    "MODERATE": "1–2× the Kenya rate",
+    "LOW": "Below the Kenya rate",
+    "INSUFFICIENT_EVIDENCE": "Not enough tests to say",
 }
+
+APP_NAMES = {"telegram": "Telegram", "whatsapp": "WhatsApp", "signal": "Signal"}
 
 
 def score_band_label(value):
     return SCORE_BAND_LABELS.get(value, value)
+
+
+def _share_text(share):
+    """A 0-1 share as a percentage: one decimal below 10, none from 10 up."""
+    percent = 100 * share
+    return f"{percent:.1f}%" if round(percent, 1) < 10 else f"{percent:.0f}%"
+
+
+# TD-190: app requests that failed and are not counted as blocking signals.
+def _failed_text(row):
+    requests = int(row["app_requests"])
+    if requests == 0:
+        return "No app tests on this network"
+    return (
+        f"{int(row['app_requests_failed_not_counted']):,} of {requests:,} "
+        f"({_share_text(row['app_requests_failed_share'])})"
+    )
+
+
+def _failed_vs_kenya_text(row):
+    if int(row["app_requests"]) == 0:
+        return _failed_text(row)
+    return (
+        f"{_failed_text(row)}; all of Kenya: "
+        f"{_share_text(row['country_app_requests_failed_share'])}"
+    )
+
+
+def _worst_week_text(row):
+    if pd.isna(row["worst_week_app"]):
+        return "No week had enough tests of one app"
+    failed = int(row["worst_week_failed_not_counted"])
+    if failed == 0:
+        return "No uncounted failures in any week with enough tests"
+    requests = int(row["worst_week_requests"])
+    week = pd.Timestamp(row["worst_week_start_date"])
+    app = APP_NAMES.get(row["worst_week_app"], row["worst_week_app"])
+    return (
+        f"{app}, week of {week.day} {week:%B %Y}: {failed:,} of "
+        f"{requests:,} requests failed and weren't counted "
+        f"({_share_text(failed / requests)})"
+    )
 
 
 def _rate_text(value):
@@ -98,6 +142,15 @@ st.warning(
     "operator."
 )
 
+st.warning(
+    "A low figure here doesn't mean a network was free of interference. CLIO "
+    "counts a blocking signal only when a test shows a recognised sign, such "
+    "as a forged DNS answer or a cut connection. Other failed requests, "
+    "mostly timeouts, are not counted, because an outage, a fault at the "
+    "service and a block can all look like that. They are shown separately "
+    "below."
+)
+
 st.info("Lifetime figures (June 2023 – June 2025).")
 
 st.caption(f"""
@@ -106,6 +159,7 @@ Measurement profiles for OONI probes on {COUNTRY} networks.
 Each profile summarizes:
 
 • blocking signals per 1,000 observations from probes on the network, compared with the same rate for all of Kenya
+• how many requests failed without being counted as blocking signals, and the worst week for one app
 • which protocol had the highest mean signal rate
 • how much measurement coverage the network has (evidence reliability)
 
@@ -160,7 +214,7 @@ c2.metric(
 c3, c4 = st.columns(2)
 
 c3.metric(
-    "Rate band (experimental)",
+    "Blocking-signal rate against Kenya (experimental)",
     score_band_label(row["score_band"])
 )
 
@@ -173,6 +227,25 @@ c4.caption(
     "network has measurements + 0.4 × its average sample-quality score. Low "
     "values (for example 0.20) mean sparse coverage: treat the rate as weak "
     "evidence."
+)
+
+# TD-190: markdown rather than metrics, so the long values are not cut off.
+f1, f2 = st.columns(2)
+
+f1.markdown(
+    "**Failed requests not counted as blocking**  \n"
+    f"{_failed_vs_kenya_text(row)}"
+)
+
+f2.markdown(
+    f"**Worst week for one app**  \n{_worst_week_text(row)}"
+)
+
+st.caption(
+    "Web requests made by the Telegram, WhatsApp and Signal tests. CLIO "
+    "doesn't count these failures as blocking signals and doesn't say what "
+    "caused them. The worst week is chosen from weeks, starting on Saturday, "
+    "with at least 20 tests of that app."
 )
 
 c5, _ = st.columns(2)
@@ -229,6 +302,18 @@ table_df = df[
     ]
 ].copy()
 table_df["score_band"] = table_df["score_band"].map(score_band_label)
+# TD-190: straight after the rate-against-Kenya column.
+after_band = table_df.columns.get_loc("score_band") + 1
+table_df.insert(
+    after_band,
+    "failed_requests_not_counted",
+    df.apply(_failed_text, axis=1),
+)
+table_df.insert(
+    after_band + 1,
+    "worst_week_for_one_app",
+    df.apply(_worst_week_text, axis=1),
+)
 table_df["dominant_protocol"] = table_df["dominant_protocol"].map(protocol_label)
 table_df["rate_vs_kenya"] = table_df["rate_vs_kenya"].map(_vs_kenya_text)
 
@@ -249,7 +334,12 @@ st.dataframe(
             "Blocking signals per 1,000 observations", format="%.2f"
         ),
         "rate_vs_kenya": "Compared with Kenya",
-        "score_band": "Rate band",
+        "score_band": "Blocking-signal rate against Kenya",
+        "failed_requests_not_counted": "Failed requests not counted",
+        "worst_week_for_one_app": st.column_config.TextColumn(
+            # Pixels: "large" cut the text before "weren't counted".
+            "Worst week for one app", width=640
+        ),
         "data_reliability_score": "Evidence reliability",
     },
 )

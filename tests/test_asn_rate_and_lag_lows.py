@@ -3,7 +3,7 @@
 Static checks of the SQL text (no BigQuery), plus offline checks of the ASN
 service's rate rule and the ASN page:
 
-- reporting.asn_behavior_profile_mart (v8): the score is the non-TCP
+- reporting.asn_behavior_profile_mart (v8 rules, v9 label): the score is the non-TCP
   blocking-signal rate per 1,000 observations, banded against the country
   rate with thresholds fixed in advance; no sensitivity prior, no log
   volume term, no coupling term; display_asn and network_class never NULL.
@@ -102,7 +102,7 @@ def test_asn_mart_rate_is_non_tcp_pooled():
         "1000 * SAFE_DIVIDE( SUM(blocking_signal_events), SUM(observation_count) ) "
         "AS kenya_blocking_signal_rate_per_1000"
     ) in sql
-    assert "'asn_behavior_profile_mart_v8' AS reporting_version" in sql
+    assert "'asn_behavior_profile_mart_v9' AS reporting_version" in sql
 
 
 def test_asn_mart_display_fields_never_null():
@@ -185,7 +185,15 @@ def _asn_rows():
         "latest_protocol": "tls",
         "latest_intelligence_state": "NO_ACTIVE_ESCALATION",
         "latest_confidence_level": "LOW",
-        "reporting_version": "asn_behavior_profile_mart_v8",
+        "app_requests": 100,
+        "app_requests_failed_not_counted": 3,
+        "app_requests_failed_share": 0.03,
+        "country_app_requests_failed_share": 0.02,
+        "worst_week_app": "telegram",
+        "worst_week_start_date": pd.Timestamp("2024-11-16"),
+        "worst_week_requests": 40,
+        "worst_week_failed_not_counted": 2,
+        "reporting_version": "asn_behavior_profile_mart_v9",
         "intelligence_version": "protocol_relationships_v3",
         "snapshot_at": SNAPSHOT,
     }
@@ -236,7 +244,10 @@ def test_asn_page_renders_rate_and_no_coupling_section():
     metrics = {m.label: m.value for m in at.metric}
     assert metrics["Blocking signals per 1,000 observations (experimental)"] == "12.00"
     assert metrics["Compared with Kenya"] == "6.0× Kenya rate"
-    assert metrics["Rate band (experimental)"] == "High (5× Kenya rate or more)"
+    assert (
+        metrics["Blocking-signal rate against Kenya (experimental)"]
+        == "5× the Kenya rate or more"
+    )
     assert "Protocol with highest mean signal rate" in metrics
     assert "Evidence reliability" in metrics
     captions = " ".join(c.value for c in at.caption)
@@ -245,7 +256,7 @@ def test_asn_page_renders_rate_and_no_coupling_section():
     assert not any("Escalation Relationship Profile" in s.value for s in at.subheader)
     table = at.dataframe[0].value
     assert list(table["score_band"]) == [
-        "High (5× Kenya rate or more)",
-        "Insufficient evidence",
+        "5× the Kenya rate or more",
+        "Not enough tests to say",
     ]
     assert list(table["rate_vs_kenya"]) == ["6.0× Kenya rate", "N/A"]

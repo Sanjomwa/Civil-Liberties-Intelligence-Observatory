@@ -119,6 +119,7 @@ erDiagram
     protocol_daily_signals ||--o{ protocol_signal_regimes : "measurement_date, protocol, asn"
     protocol_daily_signals ||--o{ mart_protocol_interference_trends : "measurement_date, protocol"
     protocol_daily_signals ||--o{ asn_behavior_profile_mart : "asn rollup"
+    fact_ooni_censorship_signals ||--o{ asn_behavior_profile_mart : "app request figures (v9, TD-190)"
 
     protocol_signal_regimes ||--o{ protocol_relationships : "measurement_date, protocol, asn"
     protocol_lag_relationships ||--o{ protocol_relationships : "strongest driver per protocol"
@@ -152,9 +153,13 @@ erDiagram
     }
     asn_behavior_profile_mart {
         STRING asn PK
-        FLOAT64 behavioral_priority_score
-        STRING behavioral_class
+        FLOAT64 blocking_signal_rate_per_1000
+        STRING score_band
         STRING dominant_protocol
+        INT64 app_requests "v9, TD-190: shown beside the rate, not part of it"
+        INT64 app_requests_failed_not_counted
+        STRING worst_week_app
+        DATE worst_week_start_date
     }
     acled_pressure_regimes {
         DATE week_start_date PK

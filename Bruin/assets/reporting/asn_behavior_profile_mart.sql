@@ -38,7 +38,15 @@ description: |
   summary_insight. No prior from marts.dim_asn and no coupling count is
   used. display_asn and network_class are never NULL.
 
+  v9 (TD-190, 2026-12-24): adds figures on app requests, the HTTP requests
+  of the telegram, whatsapp and signal tests
+  (marts.fact_ooni_censorship_signals): how many failed without being
+  counted as a blocking signal, that share for the network and for the
+  whole country, and the network's worst week for one app. The rate, its
+  bands and every v8 column are unchanged.
+
 depends:
+  - marts.fact_ooni_censorship_signals
   - features.protocol_daily_signals
   - features.validate_protocol_daily_signals
   - intelligence.protocol_relationships
@@ -203,9 +211,33 @@ columns:
   - name: data_reliability_score
     type: float
     description: 0.60 times coverage_ratio plus 0.40 times avg_sample_quality_score (NULLs count as 0), rounded to 4 decimals, between 0 and 1.
+  - name: app_requests
+    type: integer
+    description: HTTP requests made by the telegram, whatsapp and signal tests from probes on this network, over the full history (rows of marts.fact_ooni_censorship_signals with protocol 'http'). HTTP only, because a failed connection usually shows up again as a failed HTTP request, and counting both would count one failure twice. 0 when there are none.
+  - name: app_requests_failed_not_counted
+    type: integer
+    description: App requests (see app_requests) that failed and are not counted as blocking signals, that is, result_state is not 'OK' and is_blocking_signal is not TRUE. They add nothing to blocking_signal_rate_per_1000. 0 when there are none.
+  - name: app_requests_failed_share
+    type: float
+    description: app_requests_failed_not_counted divided by app_requests, between 0 and 1. NULL when there are no app requests.
+  - name: country_app_requests_failed_share
+    type: float
+    description: The same share over all networks in the configured country together, this one included. The same value on every row.
+  - name: worst_week_app
+    type: string
+    description: Test name (telegram, whatsapp or signal) of the network's worst week. Over weeks of one app, starting on Saturday, with at least 20 distinct measurement_id, it is the week with the highest share of app requests that failed and were not counted; ties go to more requests, then the earlier week, then app name. That share can be 0. NULL when no week qualifies.
+  - name: worst_week_start_date
+    type: date
+    description: The Saturday that starts the worst week, DATE_TRUNC(measurement_date, WEEK(SATURDAY)). NULL when no week qualifies.
+  - name: worst_week_requests
+    type: integer
+    description: App requests of worst_week_app in the worst week. NULL when no week qualifies.
+  - name: worst_week_failed_not_counted
+    type: integer
+    description: Of worst_week_requests, those that failed and were not counted as blocking signals. NULL when no week qualifies.
   - name: reporting_version
     type: string
-    description: Version label of this mart's logic, 'asn_behavior_profile_mart_v8'.
+    description: Version label of this mart's logic, 'asn_behavior_profile_mart_v9'.
   - name: snapshot_at
     type: timestamp
     description: Time this table was built (UTC).
@@ -219,6 +251,25 @@ custom_checks:
         OR network_class IS NULL
         OR score_band IS NULL
         OR score_band NOT IN ('HIGH', 'ELEVATED', 'MODERATE', 'LOW', 'INSUFFICIENT_EVIDENCE')
+      )
+      FROM `{{ var.project_id }}.reporting.asn_behavior_profile_mart`
+    value: 0
+  - name: app_request_figures_consistent
+    description: TD-190. A failed, not counted count is never above its request count, and the four worst_week columns are either all NULL or all set. Must stay 0.
+    query: |
+      SELECT COUNTIF(
+        app_requests_failed_not_counted > app_requests
+        OR worst_week_failed_not_counted > worst_week_requests
+        OR NOT (
+          (worst_week_app IS NULL
+            AND worst_week_start_date IS NULL
+            AND worst_week_requests IS NULL
+            AND worst_week_failed_not_counted IS NULL)
+          OR (worst_week_app IS NOT NULL
+            AND worst_week_start_date IS NOT NULL
+            AND worst_week_requests IS NOT NULL
+            AND worst_week_failed_not_counted IS NOT NULL)
+        )
       )
       FROM `{{ var.project_id }}.reporting.asn_behavior_profile_mart`
     value: 0
@@ -242,7 +293,11 @@ WITH rate_band_thresholds AS (
         30 AS min_observed_days_non_tcp,
         -- Fixed before the values were computed: fewer non-TCP
         -- observations than this is INSUFFICIENT_EVIDENCE.
-        1000 AS min_observations_non_tcp
+        1000 AS min_observations_non_tcp,
+        -- TD-190. Fixed before the values were computed: a week of one app
+        -- needs at least this many tests (distinct measurement_id) to be
+        -- chosen as a network's worst week.
+        20 AS min_tests_per_app_week
 ),
 
 
@@ -496,6 +551,100 @@ intelligence_metrics AS (
 ),
 
 
+-- TD-190 (v9): the app tests' HTTP requests by network, app and week. HTTP
+-- only: a failed connection usually shows up again as a failed HTTP
+-- request, and counting both would count one failure twice. "Failed, not
+-- counted" is a result other than OK that is not a blocking signal. A week
+-- starts on Saturday, as in features.ooni_weekly_signals.
+app_weeks AS (
+
+    SELECT
+        COALESCE(CAST(probe_asn AS STRING), 'unknown')
+            AS asn,
+
+        test_name,
+
+        DATE_TRUNC(measurement_date, WEEK(SATURDAY))
+            AS week_start_date,
+
+        COUNT(DISTINCT measurement_id)
+            AS tests,
+
+        COUNT(*)
+            AS requests,
+
+        COUNTIF(
+            result_state != 'OK'
+            AND is_blocking_signal IS NOT TRUE
+        ) AS failed_not_counted
+
+    FROM `{{ var.project_id }}.marts.fact_ooni_censorship_signals`
+
+    WHERE country = '{{ var.iso2 }}'
+        AND protocol = 'http'
+        AND test_name IN ('telegram', 'whatsapp', 'signal')
+
+    GROUP BY asn, test_name, week_start_date
+),
+
+
+app_totals AS (
+
+    SELECT
+        asn,
+
+        SUM(requests)
+            AS app_requests,
+
+        SUM(failed_not_counted)
+            AS app_requests_failed_not_counted
+
+    FROM app_weeks
+
+    GROUP BY asn
+),
+
+
+-- TD-190 (v9): the same share over all networks together.
+country_app_share AS (
+
+    SELECT
+        SAFE_DIVIDE(
+            SUM(failed_not_counted),
+            SUM(requests)
+        ) AS country_app_requests_failed_share
+
+    FROM app_weeks
+),
+
+
+-- TD-190 (v9): per network, the app week with the highest share of requests
+-- that failed and were not counted, among weeks with enough tests.
+worst_week AS (
+
+    SELECT
+        w.asn,
+        w.test_name AS worst_week_app,
+        w.week_start_date AS worst_week_start_date,
+        w.requests AS worst_week_requests,
+        w.failed_not_counted AS worst_week_failed_not_counted
+
+    FROM app_weeks w
+    CROSS JOIN rate_band_thresholds t
+
+    WHERE w.tests >= t.min_tests_per_app_week
+
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY w.asn
+        ORDER BY
+            SAFE_DIVIDE(w.failed_not_counted, w.requests) DESC,
+            w.requests DESC,
+            w.week_start_date ASC,
+            w.test_name ASC
+    ) = 1
+),
+
+
 scaled_features AS (
 
     SELECT
@@ -655,11 +804,39 @@ final_scores AS (
                 )
             ),
             4
-        ) AS data_reliability_score
+        ) AS data_reliability_score,
+
+        -- TD-190 (v9): shown beside the rate; none of these enters it.
+        COALESCE(ar.app_requests, 0)
+            AS app_requests,
+
+        COALESCE(ar.app_requests_failed_not_counted, 0)
+            AS app_requests_failed_not_counted,
+
+        -- NULL when the ASN has no app requests.
+        SAFE_DIVIDE(
+            ar.app_requests_failed_not_counted,
+            ar.app_requests
+        ) AS app_requests_failed_share,
+
+        cs.country_app_requests_failed_share,
+
+        ww.worst_week_app,
+        ww.worst_week_start_date,
+        ww.worst_week_requests,
+        ww.worst_week_failed_not_counted
 
     FROM banded b
 
     CROSS JOIN rate_band_thresholds t
+
+    CROSS JOIN country_app_share cs
+
+    LEFT JOIN app_totals ar
+        ON b.asn = ar.asn
+
+    LEFT JOIN worst_week ww
+        ON b.asn = ww.asn
 
     LEFT JOIN `{{ var.project_id }}.marts.dim_asn` d
         ON CAST(b.asn AS STRING)
@@ -679,7 +856,7 @@ final_scores AS (
 SELECT
     fs.*,
 
-    'asn_behavior_profile_mart_v8'
+    'asn_behavior_profile_mart_v9'
         AS reporting_version,
 
     CURRENT_TIMESTAMP()

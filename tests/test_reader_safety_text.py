@@ -52,7 +52,10 @@ def test_nav_title_renamed():
     assert "National Stress Observatory" not in text
 
 
-def test_asn_label_map_says_above_average():
+def test_asn_label_map_states_the_ratio():
+    # TD-190: the ELEVATED band still must not read as the regime state
+    # ELEVATED; its label, like the others, is now the ratio itself.
     text = ASN_PAGE.read_text()
-    assert '"ELEVATED": "Above average (2–5× Kenya rate)"' in text
+    assert '"ELEVATED": "2–5× the Kenya rate"' in text
     assert "Elevated (2–5× Kenya rate)" not in text
+    assert "Above average" not in text

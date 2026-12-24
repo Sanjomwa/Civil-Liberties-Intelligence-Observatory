@@ -24,7 +24,7 @@ flowchart LR
     feat_protocol --> int_lag["intelligence.protocol_lag_relationships"]
     int_regimes & int_lag --> int_rel["intelligence.protocol_relationships"]
     feat_protocol --> mart_trends["reporting.mart_protocol_interference_trends"]
-    feat_protocol & int_rel --> mart_asn["reporting.asn_behavior_profile_mart"]
+    feat_protocol & int_rel & fact_ooni --> mart_asn["reporting.asn_behavior_profile_mart"]
 ```
 
 (2026-11-30: `reporting.mart_pressure_attribution_ooni_daily` and `reporting.protocol_repression_correlation_mart`, formerly fed from this diagram, were archived; see "Retired branches" below.)
