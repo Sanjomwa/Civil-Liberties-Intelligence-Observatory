@@ -202,7 +202,8 @@ Generated from the repository's tracked files (`git ls-files`), not the local wo
 |       |-- reference/       # Reference seed tables and lookups
 |       `-- reporting/       # Dashboard-facing marts
 |-- .claude/
-|   `-- settings.json
+|   |-- settings.json
+|   `-- skills/clio-verify/         # Checks to run before reporting a change
 |-- .devcontainer/
 |   |-- devcontainer.json
 |   `-- setup-gcp-tooling.sh   # Installs gcloud/bq/bruin tooling on every Codespace rebuild

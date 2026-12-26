@@ -2,7 +2,33 @@
   "permissions": {
     "deny": [
       "Read(./data/**)",
-      "Read(./study-private/**)"
+      "Read(./study-private/**)",
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(git add *)",
+      "Bash(git stash *)",
+      "Bash(git checkout *)",
+      "Bash(git switch *)",
+      "Bash(git restore *)",
+      "Bash(git reset *)",
+      "Bash(git rm *)",
+      "Bash(git mv *)",
+      "Bash(git clean *)",
+      "Bash(git merge *)",
+      "Bash(git rebase *)",
+      "Bash(git pull *)",
+      "Bash(git cherry-pick *)",
+      "Bash(git revert *)",
+      "Bash(git apply *)",
+      "Bash(git am *)",
+      "Bash(git -C * commit *)",
+      "Bash(git -C * push *)",
+      "Bash(git -c * commit *)",
+      "Bash(git -c * push *)",
+      "Bash(gh pr create *)",
+      "Bash(gh pr merge *)",
+      "Bash(bruin run *)",
+      "Bash(sed -i *)"
     ]
   }
 }
