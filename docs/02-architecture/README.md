@@ -50,7 +50,7 @@ the durable record of why structural decisions were made.
   severity, and recommended action; kept current in the same commit as any
   fix that resolves an item (see `CLAUDE.md`, "How every session works").
 - `adr/` — Architecture Decision Records, numbered sequentially (`0001`
-  through `0013` as of this writing). One file per decision: title, status,
+  through `0021` as of this writing). One file per decision: title, status,
   context, decision, consequences. A decision is superseded by a later ADR,
   never edited in place. See `docs/03-development/documentation-standards.md`
   for the template.

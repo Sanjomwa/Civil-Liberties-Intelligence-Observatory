@@ -12,7 +12,7 @@
 
 ## Direction (November 2026)
 
-CLIO's focus is information controls: internet censorship, shutdowns, throttling and content takedowns. Network measurement leads: OONI is live today, and IODA and Cloudflare Radar outage signals are planned, not live. Offline context is examined only when a digital signal prompts it, and findings are confidence-qualified, with "insufficient evidence" and "unknown" as allowed outcomes. The dashboard currently shows OONI-based pages only.
+CLIO's focus is information controls: internet censorship, shutdowns, throttling and content takedowns. Network measurement leads: OONI is live today, and outage records from IODA and Cloudflare Radar are held privately for research and don't feed any published figure. Offline context is examined only when a digital signal prompts it, and findings are confidence-qualified, with "insufficient evidence" and "unknown" as allowed outcomes. The dashboard currently shows OONI-based pages only.
 
 ## Scope
 
@@ -74,7 +74,7 @@ Protocol-level regime classification for DNS, HTTP, TCP, and TLS — stress heat
 
 ### Network Measurement Profiles (ASN)
 
-Per-network (ASN) profiles: blocking signals per 1,000 observations for OONI probes on each network, compared with the same rate for Kenya, with an evidence-reliability score that falls when a network has few days of tests. TCP is left out of the rate. App requests that failed without counting as blocking are shown separately. A network is where a probe measured from. These figures don't show who caused a failure, which can also start upstream, in a transit network or at the service itself.
+Per-network (ASN) profiles: blocking signals per 1,000 observations for OONI probes on each network, compared with the same rate for Kenya, with an evidence-reliability score that falls when a network has few days of tests. TCP is left out of the rate. App requests that failed without counting as blocking are shown separately. A network is where a probe measured from. These figures don't show who caused a failure, which can also start upstream, in a transit network or at the service itself. The figures are experimental and haven't been validated.
 
 ### Methodology & Statistical Guardrails
 
@@ -184,6 +184,7 @@ Generated from the repository's tracked files (`git ls-files`), not the local wo
 |   |   |-- content_check/            # Pre-commit tripwire for public docs (TD-132)
 |   |   |-- country_literal_check/    # CI guard against hardcoded country literals
 |   |   |-- fingerprint/              # Table fingerprint snapshot and compare (TD-178)
+|   |   |-- outage_records/           # Loads outage records into a private dataset (ADR-0021)
 |   |   |-- safe_run/                 # Cascade-safe materialize wrapper (ADR-0012): use
 |   |   |                             # it for every rebuild after the first full build
 |   |   `-- staleness_check/          # Materialization-staleness CI guard
@@ -231,7 +232,7 @@ Generated from the repository's tracked files (`git ls-files`), not the local wo
 |   |                        # standards, claude-code-environment.md
 |   `-- images/              # Dashboard screenshots referenced by this README's
 |       |                    # Dashboard Showcase section (moved from repo root)
-|       |-- screenshot-asn-behavioral-intelligence.png
+|       |-- screenshot-asn-behavioral-intelligence.png   # No longer shown in this README
 |       |-- screenshot-protocol-intelligence.png
 |       `-- (six other screenshots withdrawn, Nov 2026)
 |-- Archive/                 # Superseded docs, kept (not deleted) with an explanation
@@ -329,6 +330,7 @@ Generated from the repository's tracked files (`git ls-files`), not the local wo
 |   |-- test_ooni_whatsapp_registration_accessible_classification.py
 |   |-- test_ooni_whatsapp_web_accessible_classification.py
 |   |-- test_ooni_zero_accuracy_rules.py
+|   |-- test_outage_records.py               # Loader tests; keeps the private dataset out of public code
 |   |-- test_safe_materialize_cost_estimate.py
 |   |-- test_safe_materialize_expiry_guard.py
 |   `-- test_staleness_check_build_time.py
@@ -432,13 +434,7 @@ gcloud auth application-default login
 gcloud config set project encoded-joy-485413-k5
 ```
 
-For service-account based execution:
-
-```bash
-export GOOGLE_APPLICATION_CREDENTIALS="/path/to/service-account.json"
-gcloud auth activate-service-account --key-file "$GOOGLE_APPLICATION_CREDENTIALS"
-gcloud config set project encoded-joy-485413-k5
-```
+CI signs in with Workload Identity Federation and uses no key file. The hosted dashboard uses a read-only service-account key, kept in Streamlit's secrets and never in this repository. The one-time setup script `infra/setup-gcp.sh` also creates a key file; CI and local work don't need it.
 
 ### 6. Install Bruin
 
@@ -535,7 +531,7 @@ The pipeline's live evidence source is OONI; it also holds Google Transparency R
 
 The repository also holds a prototype AI-assisted report writer, `llm_report_writer/` (ADR-0010). It is designed to draft narrative report text only from CLIO's own already-computed marts — never a new fact sourced from outside CLIO — with every generated claim re-checked against the exact mart row it cites, plus a completeness check that a report citing synthetic-derived data (e.g. Lumen) must include the required disclosure. It has been run live only in a one-off evaluation (2026-08-03: drafts for 11 historical windows compared with a template baseline, plus one follow-up spot-check; see `decision-log.md`), producing internal drafts, not published reports. It is not part of the dashboard, sits outside Bruin's DAG, and is not run by the pipeline or on a schedule.
 
-- **[`docs/02-architecture/data_sources.md`](docs/02-architecture/data_sources.md)** — every source's real grain, licensing status, and ingestion path, plus which additional sources (STOP/Access Now, CPJ, IODA, Freedom House) are recommended but not yet ingested.
+- **[`docs/02-architecture/data_sources.md`](docs/02-architecture/data_sources.md)** — every source's real grain, licensing status, and ingestion path, plus which additional sources are recommended but not yet ingested (STOP/Access Now, CPJ, Freedom House) or held privately (IODA, Cloudflare Radar).
 - **[`docs/02-architecture/data-modelling.md`](docs/02-architecture/data-modelling.md)** — the live dimension/fact/reporting schema, with a Mermaid ER diagram generated from the actual BigQuery schema, and a documented gotcha (two different `composite_pressure_score` formulas share a column name across two tables — see that doc before assuming which one you're reading).
 - **[`docs/02-architecture/erd-lineage.md`](docs/02-architecture/erd-lineage.md)** — the full pipeline dependency graph per source, generated from the live Bruin DAG, including the materialization-staleness CI check that keeps it from silently going stale.
 

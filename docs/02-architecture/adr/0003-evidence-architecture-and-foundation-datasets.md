@@ -1,6 +1,7 @@
 # ADR-0003: CLIO's Evidence Architecture — Foundation Datasets and Admission Criteria
 
 Status: Accepted (research conclusion; no code changed by this ADR)
+*IODA's role was revised by ADR-0021 (2026-12-27): outage records from IODA and Cloudflare Radar are loaded and used privately as a control. That decision is settled.*
 Date: 2026-07-05, refined 2026-07-05 (same day, second pass)
 
 ## Addendum — evaluation framework refined, Google Transparency resolved

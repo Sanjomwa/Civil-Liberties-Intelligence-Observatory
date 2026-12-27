@@ -224,6 +224,9 @@ logs/runs
 logs/*.log
 *.py[cod]
 
+# Downloaded source data kept beside the code. Never public: some of it can't be redistributed.
+local_exports/
+
 # Internal strategy/pricing material, kept out of the public repo deliberately, not accidentally omitted
 upgraded_assets/
 clio_constituion_project/
