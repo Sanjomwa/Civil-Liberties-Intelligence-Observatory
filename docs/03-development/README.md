@@ -26,10 +26,11 @@ change.
 - `claude-code-environment.md` — environment setup and migration notes for
   running Claude Code inside this project's GitHub Codespaces devcontainer,
   companion to `coding-standards.md` and `implementation-roadmap.md`.
+- `trace-a-dashboard-number.md` — the route from a figure on the dashboard back to OONI's record, and where it stops.
 
 ## Status
 
 Populated. The list above reflects this folder's actual contents as of
-2026-09-03 (confirmed via direct directory listing); update it directly when
+2026-12-27 (confirmed via direct directory listing); update it directly when
 a file is added, renamed, or removed rather than letting it drift back into
 a stale "planned" state.

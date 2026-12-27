@@ -74,9 +74,7 @@ Protocol-level regime classification for DNS, HTTP, TCP, and TLS — stress heat
 
 ### Network Measurement Profiles (ASN)
 
-![Network Measurement Profiles (ASN) page](docs/images/screenshot-asn-behavioral-intelligence.png)
-
-Per-network (ASN) measurement profiles: an experimental measurement anomaly score and evidence reliability for OONI probes on each network. A score describes how often tests from probes on that network looked anomalous; it does not show what the network operator did, since blocking seen from a network can come from upstream or transit networks or the destination service itself.
+Per-network (ASN) profiles: blocking signals per 1,000 observations for OONI probes on each network, compared with the same rate for Kenya, with an evidence-reliability score that falls when a network has few days of tests. TCP is left out of the rate. App requests that failed without counting as blocking are shown separately. A network is where a probe measured from. These figures don't show who caused a failure, which can also start upstream, in a transit network or at the service itself.
 
 ### Methodology & Statistical Guardrails
 
@@ -186,8 +184,8 @@ Generated from the repository's tracked files (`git ls-files`), not the local wo
 |   |   |-- content_check/            # Pre-commit tripwire for public docs (TD-132)
 |   |   |-- country_literal_check/    # CI guard against hardcoded country literals
 |   |   |-- fingerprint/              # Table fingerprint snapshot and compare (TD-178)
-|   |   |-- safe_run/                 # Cascade-safe materialize wrapper (ADR-0012) -- the
-|   |   |                             # only sanctioned way to run `bruin run` in this repo
+|   |   |-- safe_run/                 # Cascade-safe materialize wrapper (ADR-0012): use
+|   |   |                             # it for every rebuild after the first full build
 |   |   `-- staleness_check/          # Materialization-staleness CI guard
 |   `-- assets/
 |       |-- ingest/          # Raw source ingestion assets (OONI, Google, Lumen)
@@ -470,19 +468,20 @@ See `docs/02-architecture/data_sources.md` for full per-source licensing, grain,
 
 ### 8. Run Bruin
 
-From the repository root:
+For a first full build in your own project, from the repository root:
 
 ```bash
 cd Bruin
 bruin run pipeline.yml
 ```
 
-Example targeted runs:
+Bruin leaves a 24-hour expiry on seed and Python tables, so after a bare run those tables are deleted a day later unless you clear it.
+
+To rebuild an asset in an existing deployment, use the wrapper instead, from the repository root. It rebuilds everything downstream, checks for stale tables and clears that expiry. Look at the plan and its cost first:
 
 ```bash
-bruin run assets/features/protocol_daily_signals.sql
-bruin run assets/intelligence/protocol_relationships.sql
-bruin run assets/reporting/protocol_repression_correlation_mart.sql
+python Bruin/scripts/safe_run/safe_materialize.py --dry-run Bruin/assets/features/protocol_daily_signals.sql
+python Bruin/scripts/safe_run/safe_materialize.py Bruin/assets/features/protocol_daily_signals.sql
 ```
 
 ### 9. Launch Streamlit

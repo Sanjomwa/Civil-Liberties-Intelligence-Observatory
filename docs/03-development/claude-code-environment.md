@@ -1,5 +1,7 @@
 # Claude Code + GitHub Codespaces — Environment Setup and Migration
 
+> **Historical, kept for reference.** The current rules are in `CLAUDE.md`. Where the two differ, `CLAUDE.md` applies.
+
 Status: engineering environment recommendation, CLIO Engineering Reset. Companion to `coding-standards.md` and `implementation-roadmap.md`. Written because the canonical CLIO repository lives in GitHub Codespaces and Claude Code is becoming the primary engineering assistant for implementation work, with Cowork reserved for design and documentation.
 
 ## 1–5. Direct answers

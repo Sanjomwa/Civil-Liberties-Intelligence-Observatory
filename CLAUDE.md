@@ -21,6 +21,7 @@ CLIO (Civil Liberties Intelligence Observatory) turns internet-censorship measur
 | Known problems | `docs/02-architecture/technical-debt-inventory.md` |
 | Decisions in full | `docs/02-architecture/adr/` |
 | Schemas and lineage | `docs/02-architecture/data-modelling.md`, `erd-lineage.md` |
+| Tracing a dashboard number to its OONI records | `docs/03-development/trace-a-dashboard-number.md` |
 | Coding, testing and writing standards; read them before writing code or docs | `docs/03-development/` |
 | Checks to run before reporting | `.claude/skills/clio-verify/SKILL.md` |
 | Retired ACLED code, inert | `Archive/acled-pipeline/` |
@@ -68,7 +69,7 @@ If something isn't mentioned here, search the decision log before assuming it wa
 
 ## Public repository docs policy
 
-This repository is public. Of the numbered `docs/` folders, only `docs/02-architecture/` and `docs/03-development/` belong in it. The other numbered folders (`00`, `01`, `04`, `05`, `06`, `07`) are covered by folder-level rules in `.gitignore`. Check with `git check-ignore -v <path>`: untracked is not the same as ignored.
+This repository is public. Of the numbered `docs/` folders, only `docs/02-architecture/` and `docs/03-development/` belong in it. The other numbered folders (`00`, `01`, `04`, `05`, `06`, `07`) are covered by folder-level rules in `.gitignore`. Check with `git check-ignore -v <path>`: untracked is not the same as ignored. Private notes don't go in this repository, not even in an ignored folder. If a prompt holds private text, don't write it to a file.
 
 This file and the decision log are public too. A pre-commit check (`Bruin/scripts/content_check/`, TD-132) flags sensitive wording in them. It advises; Sam can override it with `--no-verify`. General terms go in `sensitive_terms.yml`; real names and phrases go only in the gitignored `sensitive_terms.local.yml`.
 

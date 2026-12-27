@@ -241,6 +241,8 @@ docs/04-research/
 docs/05-business/
 docs/06-operations/
 docs/07-governance/
+# Private study files. A safety net only: private notes don't belong in this repository.
+study-private/
 
 # Finance Bill 2024 report deliverables placed directly in docs/ root (2026-07-12) -
 # not covered by the folder-level rules above since they sit at docs/ top level, not

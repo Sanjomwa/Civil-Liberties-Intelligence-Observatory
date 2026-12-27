@@ -48,7 +48,7 @@ the durable record of why structural decisions were made.
   rather than inferred secondhand.
 - `technical-debt-inventory.md` — itemized technical debt with location,
   severity, and recommended action; kept current in the same commit as any
-  fix that resolves an item (see `CLAUDE.md`'s "Engineering principles").
+  fix that resolves an item (see `CLAUDE.md`, "How every session works").
 - `adr/` — Architecture Decision Records, numbered sequentially (`0001`
   through `0013` as of this writing). One file per decision: title, status,
   context, decision, consequences. A decision is superseded by a later ADR,
