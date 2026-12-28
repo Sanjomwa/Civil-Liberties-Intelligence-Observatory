@@ -23,7 +23,7 @@ An index of Architecture Decision Records. Individual ADRs live in `docs/02-arch
 | [0018](adr/0018-ooni-date-consistency-rules.md) | Apply OONI's date-consistency rules, using the archive hour as receive time and fetching exact `measurement_uid` only where the hour cannot decide | Proposed; accepted when the fix session's before-and-after figures are reviewed | 2026-11-23 |
 | [0019](adr/0019-app-block-detector-v1-1.md) | App-block detector v1.1: exact median, app-specific flag needs a measurable comparator, validation applies only inside its checked period | Accepted (2026-12-19) | 2026-12-19 |
 | [0020](adr/0020-asn-blocking-signal-rate-and-coupling-retirement.md) | ASN blocking-signal rate and retirement of coupling from the ASN page | Accepted (2026-12-20) | 2026-12-20 |
-| [0021](adr/0021-outage-records-held-privately.md) | Outage records from IODA and Cloudflare Radar are held privately, as a control | Accepted (2026-12-27) | 2026-12-27 |
+| [0021](adr/0021-outage-records-held-privately.md) | Outage records from IODA and Cloudflare Radar are held privately, as a control | Accepted (2026-12-27) | 2026-12-27, amended 2026-12-28 |
 | — | ACLED code archived to `Archive/acled-pipeline/` (no ADR; see the 2026-11-30 narrative entry). Retires the assets behind ADR-0002 and ADR-0006 | Done (working tree; committed by the maintainer) | 2026-11-30 |
 | — | ACLED final cleanup: remaining ACLED-derived figures masked in public docs, `llm_report_writer/README.md` pointed at the archive, `marts.dim_country` rebuilt (TD-163) (no ADR; see the 2026-11-30 narrative entry) | Done (working tree; committed by the maintainer) | 2026-11-30 |
 | — | Missing OONI seed tables reloaded; post-run expiry guard added to `safe_materialize.py` (TD-165; amends ADR-0012, see the 2026-11-30 narrative entry) | Done (working tree; committed by the maintainer). Agreement check and panel refresh not run: the published-number comparison found differences, so the session stopped as instructed | 2026-11-30 |
@@ -1035,3 +1035,12 @@ IODA outage events and Cloudflare Radar traffic anomalies for Kenya, both alread
 - **Verified:** loaded twice. Both tables match the files in every row and value, and nothing was billed.
 - **Sign-in text:** the README's sign-in section and the sign-in rule in `CLAUDE.md`, left unchanged on 2026-12-26, now name both service-account keys.
 - **Files changed:** the loader and its tests (new); `docs/02-architecture/adr/0021-outage-records-held-privately.md` (new); `docs/02-architecture/adr/0003-evidence-architecture-and-foundation-datasets.md` (one line under its status); `docs/02-architecture/data_sources.md`; `docs/02-architecture/README.md`; `docs/02-architecture/technical-debt-inventory.md` (TD-151); `docs/03-development/trace-a-dashboard-number.md`; `README.md`; `CLAUDE.md`; `.gitignore` (`local_exports/`); this file.
+
+### 2026-12-28 — IODA's alerts added to the private outage records (ADR-0021, TD-151)
+
+The private dataset has a third table, `ioda_alerts`, from a file already downloaded. An event says that something dropped; the alert that opened it holds the value and the usual value. No asset, page or published figure uses either, and TD-151 stays open.
+
+- **The loader:** `--ioda-alerts` is required, like `--ioda-events`, and is checked the same way. The loader also refuses an alert whose level is neither `critical` nor `normal`, and an event without its opening alert: the same entity, data source and method, at the event's start, with a level other than `normal`. `ioda_events` and `ioda_alerts` join on those four.
+- **Tests:** `tests/test_outage_records.py`, with invented rows.
+- **Verified:** loaded twice. All three tables match the files in every row and value, and every event matches one opening alert. The dataset's access list still holds the project's owners only. One query was billed, 20 MiB.
+- **Files changed:** `Bruin/scripts/outage_records/load_outage_records.py`; `tests/test_outage_records.py`; `docs/02-architecture/adr/0021-outage-records-held-privately.md`; this file.

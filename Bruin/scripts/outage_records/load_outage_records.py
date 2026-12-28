@@ -2,9 +2,9 @@
 """
 load_outage_records.py
 ======================
-Loads outage records that were already downloaded (IODA outage events and
-Cloudflare Radar traffic anomalies, one country) into a private BigQuery
-dataset (ADR-0021).
+Loads outage records that were already downloaded (IODA outage events, the
+alerts behind them, and Cloudflare Radar traffic anomalies, one country) into a
+private BigQuery dataset (ADR-0021).
 
 This code is public. The records are not: both sources restrict reuse. The
 script therefore prints counts, dates and hashes only, and its error messages
@@ -17,6 +17,7 @@ USE
     python Bruin/scripts/outage_records/load_outage_records.py \\
         --country <ISO2> \\
         --ioda-events events.csv <sha256> \\
+        --ioda-alerts alerts.csv <sha256> \\
         --ioda-manifest manifest.csv <sha256> \\
         --radar anomalies.csv <sha256> <retrieved at> \\
         [--radar another.csv <sha256> unknown] \\
@@ -31,28 +32,38 @@ writes nothing.
 
 WHAT IT WRITES
 --------------
-outage_records_private.ioda_events and outage_records_private.radar_anomalies.
-Each load replaces both tables with exactly the rows in the files named on the
-command line, so running it twice leaves the same rows. The load jobs are free.
-The two tables are replaced one after the other: if the second load fails, the
-first table is already new. Run it again.
+Three tables in outage_records_private: ioda_events, ioda_alerts and
+radar_anomalies. Each load replaces all three with exactly the rows in the files
+named on the command line, so running it twice leaves the same rows. The load
+jobs are free. The tables are replaced one after the other, in that order: if a
+load fails, the tables before it are already new. Run it again.
 
-Every source column is kept. The columns added are:
-  * source, source_file, source_file_sha256, retrieved_at, loaded_at;
+Every source column is kept. BigQuery allows no dot in a column name, so the
+alerts' entity.code is entity_code, and so on. Times become TIMESTAMP, and the
+alerts' value and historyValue INT64. The columns added are:
+  * source, source_file (which the IODA files already have), source_file_sha256,
+    retrieved_at, loaded_at;
   * row_id: a hash of the record's own key, so it is the same on every load.
-    IODA gives its events no ID; the key is entity, data source, method and
-    start time. Radar's key is its uuid;
-  * score_original (IODA): the score as written, because FLOAT64 can round.
-For IODA, source_file is the raw API response the event came from, and its hash
+    IODA gives no ID. An event's key is entity, data source, method and start
+    time; an alert's is entity type, entity code, data source, method and time.
+    Radar's key is its uuid;
+  * location (ioda_alerts): country/XX or asn/N, as ioda_events has it;
+  * score_original (ioda_events): the score as written, because FLOAT64 can
+    round.
+For IODA, source_file is the raw API response the row came from, and its hash
 and time come from the manifest. The CSV that was loaded is in extract_file and
 extract_file_sha256. For Radar, source_file is the CSV.
+
+An event's opening alert has the same location, datasource and method, a time
+equal to the event's start, and a level that isn't normal.
 
 WHEN IT REFUSES
 ---------------
 It stops with a message and writes nothing when a file's hash is not the one
 given; a header is not the expected one; a time, number or key does not parse;
-an ID appears twice; a row is for another country; an IODA event's raw file is
-not in the manifest, or was requested for another entity; or the dataset
+an ID appears twice; a row is for another country; an IODA row's raw file is
+not in the manifest, or was requested for another entity; an alert's level is
+neither critical nor normal; an event has no opening alert; or the dataset
 exists in another location or with a wider access list.
 
 IODA's network rows do not say which country they belong to. They are kept, and
@@ -94,6 +105,11 @@ EVENTS_HEADER = [
 MANIFEST_HEADER = [
     "url", "http_status", "bytes", "sha256_gz", "request_time_utc", "file",
 ]
+ALERTS_HEADER = [
+    "datasource", "entity.code", "entity.name", "entity.type", "entity.subnames",
+    "entity.attrs", "time", "level", "condition", "value", "historyValue",
+    "method", "source_file", "duplicate_of",
+]
 RADAR_HEADER = [
     "uuid", "type", "status", "start_utc", "end_utc", "asn", "asn_name",
     "asn_location", "location_code", "location_name", "outage_id",
@@ -108,8 +124,15 @@ COMMON_SCHEMA = [
     ("row_id", "STRING", "REQUIRED",
      "SHA-256 of the source name and the record's own key. The same on every load."),
 ]
-IODA_SCHEMA = [
-    ("location", "STRING", "REQUIRED", "IODA entity: type/code."),
+IODA_LOCATION = ("location", "STRING", "REQUIRED", "IODA entity: type/code.")
+IODA_FILE_SCHEMA = [  # where an IODA row came from
+    ("retrieved_at", "TIMESTAMP", "REQUIRED",
+     "Request time of source_file, from the download manifest."),
+    ("extract_file", "STRING", "REQUIRED", "CSV that was loaded."),
+    ("extract_file_sha256", "STRING", "REQUIRED", "SHA-256 of extract_file."),
+]
+EVENTS_SCHEMA = [
+    IODA_LOCATION,
     ("start", "TIMESTAMP", "REQUIRED", "Start of the event (source: Unix seconds)."),
     ("duration", "INT64", "REQUIRED", "Length of the event in seconds."),
     ("uncertainty", "STRING", "NULLABLE", "As in the source."),
@@ -123,11 +146,24 @@ IODA_SCHEMA = [
     ("overlaps_window", "BOOL", "REQUIRED", "As in the source."),
     ("source_file", "STRING", "REQUIRED", "Raw IODA response the event came from."),
     ("duplicate_of", "STRING", "NULLABLE", "As in the source."),
-    ("retrieved_at", "TIMESTAMP", "REQUIRED",
-     "Request time of source_file, from the download manifest."),
-    ("extract_file", "STRING", "REQUIRED", "CSV that was loaded."),
-    ("extract_file_sha256", "STRING", "REQUIRED", "SHA-256 of extract_file."),
-]
+] + IODA_FILE_SCHEMA
+ALERTS_SCHEMA = [
+    ("datasource", "STRING", "REQUIRED", "IODA data source."),
+    ("entity_code", "STRING", "REQUIRED", "entity.code: country code or network number."),
+    ("entity_name", "STRING", "REQUIRED", "entity.name, as in the source."),
+    ("entity_type", "STRING", "REQUIRED", "entity.type: country or asn."),
+    ("entity_subnames", "STRING", "NULLABLE", "entity.subnames, as in the source."),
+    ("entity_attrs", "STRING", "NULLABLE", "entity.attrs, as in the source."),
+    ("time", "TIMESTAMP", "REQUIRED", "Time of the alert (source: Unix seconds)."),
+    ("level", "STRING", "REQUIRED", "critical or normal."),
+    ("condition", "STRING", "REQUIRED", "As in the source."),
+    ("value", "INT64", "REQUIRED", "The value at the alert's time."),
+    ("historyValue", "INT64", "REQUIRED", "The usual value, to compare value with."),
+    ("method", "STRING", "REQUIRED", "As in the source."),
+    ("source_file", "STRING", "REQUIRED", "Raw IODA response the alert came from."),
+    ("duplicate_of", "STRING", "NULLABLE", "As in the source."),
+    IODA_LOCATION,
+] + IODA_FILE_SCHEMA
 RADAR_SCHEMA = [
     ("uuid", "STRING", "REQUIRED", "Radar's ID for the anomaly."),
     ("type", "STRING", "REQUIRED", "LOCATION (country) or AS (network)."),
@@ -148,9 +184,11 @@ RADAR_SCHEMA = [
      "When the download finished, from a record of the download; NULL if there is none."),
 ]
 TABLES = {
-    "ioda_events": IODA_SCHEMA + COMMON_SCHEMA,
+    "ioda_events": EVENTS_SCHEMA + COMMON_SCHEMA,
+    "ioda_alerts": ALERTS_SCHEMA + COMMON_SCHEMA,
     "radar_anomalies": RADAR_SCHEMA + COMMON_SCHEMA,
 }
+ENTITY_CODES = {"country": "[A-Z]{2}", "asn": r"[1-9]\d*"}  # IODA's entity types
 DATASET_DESCRIPTION = (
     "Outage records, held privately as a control (ADR-0021). They show that a connection "
     "was lost, not who caused it. IODA (Georgia Tech): no licence published, not to be "
@@ -280,28 +318,47 @@ def read_manifest(path, sha256):
     return files
 
 
-def read_ioda(events, manifest, country, loaded_at):
-    path, sha256 = events
-    files = read_manifest(*manifest)
-    records, seen = [], set()
-    for row in read_rows(path, sha256, EVENTS_HEADER):
+def raw_file(row, files, location):
+    """Return the manifest's entry for the raw response an IODA row came from."""
+    raw = files.get(row.text("source_file"))
+    if raw is None:
+        row.refuse("source_file", "is not in the manifest")
+    if raw["entity"] != location:
+        row.refuse("source_file", "was requested for another entity")
+    return raw
+
+
+def ioda_provenance(row, raw, extract, loaded_at, row_id):
+    """The columns that say where an IODA row came from."""
+    path, sha256 = extract
+    return {
+        "source_file": row.values["source_file"],
+        "retrieved_at": raw["retrieved_at"],
+        "extract_file": Path(path).name,
+        "extract_file_sha256": sha256.lower(),
+        "source": "IODA",
+        "source_file_sha256": raw["sha256"],
+        "loaded_at": loaded_at,
+        "row_id": row_id,
+    }
+
+
+def read_ioda_events(extract, files, country, loaded_at):
+    """Return (row, record) pairs; the row says where a later check failed."""
+    events, seen = [], set()
+    for row in read_rows(*extract, EVENTS_HEADER):
         location = row.matching(
             "location", r"country/[A-Z]{2}|asn/[1-9]\d*", "a country or network key")
         if location.startswith("country/") and location != f"country/{country}":
             row.refuse("location", "is another country")
-        source_file = row.text("source_file")
-        raw = files.get(source_file)
-        if raw is None:
-            row.refuse("source_file", "is not in the manifest")
-        if raw["entity"] != location:
-            row.refuse("source_file", "was requested for another entity")
+        raw = raw_file(row, files, location)
         start = row.unix_time("start")
         method, datasource = row.text("method"), row.text("datasource")
         row_id = make_row_id("IODA", location, datasource, method, start)
         if row_id in seen:
             row.refuse("location, datasource, method and start", "appear twice")
         seen.add(row_id)
-        records.append({
+        events.append((row, {
             "location": location,
             "start": start,
             "duration": row.whole_number("duration"),
@@ -314,17 +371,60 @@ def read_ioda(events, manifest, country, loaded_at):
             "score_original": row.values["score"],
             "location_name": row.text("location_name"),
             "overlaps_window": row.boolean("overlaps_window"),
-            "source_file": source_file,
             "duplicate_of": row.optional("duplicate_of"),
-            "retrieved_at": raw["retrieved_at"],
-            "extract_file": Path(path).name,
-            "extract_file_sha256": sha256.lower(),
-            "source": "IODA",
-            "source_file_sha256": raw["sha256"],
-            "loaded_at": loaded_at,
-            "row_id": row_id,
+            **ioda_provenance(row, raw, extract, loaded_at, row_id),
+        }))
+    return events
+
+
+def read_ioda_alerts(extract, files, country, loaded_at):
+    records, seen = [], set()
+    for row in read_rows(*extract, ALERTS_HEADER):
+        kind = row.matching("entity.type", "country|asn", "country or asn")
+        code = row.matching("entity.code", ENTITY_CODES[kind], "a code for its entity.type")
+        if kind == "country" and code != country:
+            row.refuse("entity.code", "is another country")
+        location = f"{kind}/{code}"
+        raw = raw_file(row, files, location)
+        moment = row.unix_time("time")
+        method, datasource = row.text("method"), row.text("datasource")
+        row_id = make_row_id("IODA", "alert", kind, code, datasource, method, moment)
+        if row_id in seen:
+            row.refuse("entity.type, entity.code, datasource, method and time", "appear twice")
+        seen.add(row_id)
+        records.append({
+            "datasource": datasource,
+            "entity_code": code,
+            "entity_name": row.text("entity.name"),
+            "entity_type": kind,
+            "entity_subnames": row.optional("entity.subnames"),
+            "entity_attrs": row.optional("entity.attrs"),
+            "time": moment,
+            "level": row.matching("level", "critical|normal", "critical or normal"),
+            "condition": row.text("condition"),
+            "value": row.whole_number("value"),
+            "historyValue": row.whole_number("historyValue"),
+            "method": method,
+            "duplicate_of": row.optional("duplicate_of"),
+            "location": location,
+            **ioda_provenance(row, raw, extract, loaded_at, row_id),
         })
     return records
+
+
+def check_opening_alerts(events, alerts):
+    """Refuse an event without the alert that opened it.
+
+    No two alerts share an entity, data source, method and time, so an event can't
+    have more than one.
+    """
+    opening = {(a["location"], a["datasource"], a["method"], a["time"])
+               for a in alerts if a["level"] != "normal"}
+    for row, event in events:
+        if (event["location"], event["datasource"], event["method"],
+                event["start"]) not in opening:
+            row.refuse("location, datasource, method and start",
+                       "have no alert that isn't normal")
 
 
 def read_radar(files, country, loaded_at):
@@ -374,16 +474,26 @@ def read_radar(files, country, loaded_at):
     return records
 
 
-def summarise(ioda, radar, country):
-    """Counts and dates only: this text can end up in a log."""
-    kinds = Counter(r["location"].split("/")[0] for r in ioda)
-    networks = [r for r in radar if r["type"] == "AS"]
+def summarise_ioda(table, records, column):
+    kinds = Counter(r["location"].split("/")[0] for r in records)
     return [
-        f"ioda_events: {len(ioda)} rows; starts {min(r['start'] for r in ioda)} "
-        f"to {max(r['start'] for r in ioda)}",
+        f"{table}: {len(records)} rows; {column}s {min(r[column] for r in records)} "
+        f"to {max(r[column] for r in records)}",
         f"  {kinds['country']} country rows; {kinds['asn']} network rows, which "
         "don't state a country",
-        f"  from {len({r['source_file'] for r in ioda})} raw files, all in the manifest",
+        f"  from {len({r['source_file'] for r in records})} raw files, all in the manifest",
+    ]
+
+
+def summarise(events, alerts, radar, country):
+    """Counts and dates only: this text can end up in a log."""
+    levels = Counter(r["level"] for r in alerts)
+    networks = [r for r in radar if r["type"] == "AS"]
+    return [
+        *summarise_ioda("ioda_events", events, "start"),
+        *summarise_ioda("ioda_alerts", alerts, "time"),
+        f"  {levels['critical']} critical, {levels['normal']} normal; "
+        "every event has its opening alert",
         f"radar_anomalies: {len(radar)} rows; starts {min(r['start_utc'] for r in radar)} "
         f"to {max(r['start_utc'] for r in radar)}",
         f"  {len(networks)} network rows: "
@@ -463,6 +573,7 @@ def parse_args(argv):
         description="Load downloaded outage records into a private BigQuery dataset.")
     parser.add_argument("--country", required=True, help="two-letter code, in capitals")
     parser.add_argument("--ioda-events", required=True, nargs=2, metavar=("FILE", "SHA256"))
+    parser.add_argument("--ioda-alerts", required=True, nargs=2, metavar=("FILE", "SHA256"))
     parser.add_argument("--ioda-manifest", required=True, nargs=2, metavar=("FILE", "SHA256"))
     parser.add_argument("--radar", required=True, nargs=3, action="append",
                         metavar=("FILE", "SHA256", "RETRIEVED_AT"),
@@ -484,9 +595,13 @@ def main(argv=None):
     args = parse_args(argv)
     loaded_at = iso(datetime.now(timezone.utc))
     try:
-        ioda = read_ioda(args.ioda_events, args.ioda_manifest, args.country, loaded_at)
+        files = read_manifest(*args.ioda_manifest)
+        events = read_ioda_events(args.ioda_events, files, args.country, loaded_at)
+        alerts = read_ioda_alerts(args.ioda_alerts, files, args.country, loaded_at)
+        check_opening_alerts(events, alerts)
+        events = [record for _, record in events]
         radar = read_radar(args.radar, args.country, loaded_at)
-        print("\n".join(summarise(ioda, radar, args.country)))
+        print("\n".join(summarise(events, alerts, radar, args.country)))
         client = make_client(args.project_id)
         exists = check_dataset(client, args.location)
         if args.dry_run:
@@ -502,7 +617,7 @@ def main(argv=None):
     except Exception as error:  # BigQuery or sign-in; the text could quote a request
         print(f"FAILED before loading any row: {type(error).__name__}", file=sys.stderr)
         return 2
-    for name, records in (("ioda_events", ioda), ("radar_anomalies", radar)):
+    for name, records in zip(TABLES, (events, alerts, radar)):
         try:
             load_table(client, name, records)
         except Exception as error:  # BigQuery's message can quote a row

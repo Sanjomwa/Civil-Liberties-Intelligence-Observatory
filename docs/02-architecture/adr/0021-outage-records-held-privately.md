@@ -10,7 +10,7 @@ ADR-0003 placed IODA below the core sources because it answers much the same que
 
 ## Decision
 
-1. IODA outage events and Cloudflare Radar traffic anomalies for Kenya are loaded into a private BigQuery dataset by `Bruin/scripts/outage_records/`.
+1. IODA outage events, the alerts behind them, and Cloudflare Radar traffic anomalies for Kenya are loaded into a private BigQuery dataset by `Bruin/scripts/outage_records/`.
 2. The loader is public. The records aren't: they aren't in this repository, on the dashboard or in any mart, and nothing in the pipeline reads them.
 3. An outage record can show that a connection was lost. It can't show who caused it. The absence of a record isn't proof that the connection was fine.
 4. A published finding may say in words what these records show for its own hours, with credit to the source. It never includes the records, their values or charts of them. The sources' terms are checked again before anything is published.
@@ -36,3 +36,5 @@ ADR-0003 placed IODA below the core sources because it answers much the same que
 - Neither source can support commercial use.
 - Loading and using these records is settled by this ADR. A later review may question a published use, but it doesn't need to reopen the loading.
 - The records are one download, not a feed. Each row carries its file, that file's hash and, where known, the time it was retrieved.
+
+*Amended 2026-12-28: IODA's alerts were added. An event gives a start and a length; the size of the drop is in the alert that opened it.*
