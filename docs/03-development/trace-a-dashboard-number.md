@@ -16,7 +16,7 @@ You need read access to the project's BigQuery tables. Price each query with a d
 
 ## Where the trail stops
 
-- **`measurement_id` is CLIO's own.** Where OONI's file carries no identifier, CLIO makes one from a hash of the record (`Bruin/assets/ingest/ooni_raw.py`, `stable_measurement_id`). OONI doesn't know it. Use `report_id`.
+- **`measurement_id` is CLIO's own.** Where OONI's file carries no identifier, CLIO makes one from a hash of the source file, the report ID and the record. `Bruin/assets/staging/stg.ooni.sql` made today's IDs; `stable_measurement_id` in `scripts/local_ingest_ooni.py` uses the same formula. OONI doesn't know it. Use `report_id`.
 - **The raw files aren't in this repository.** They come from OONI's public bucket; `scripts/download_ooni.ps1` shows the folder layout.
 - **The pages have no link from a figure to its tests.** The README lists lineage tracing as future work.
 - **A match with OONI shows that the record was carried through correctly.** It doesn't show that the classification is right, or who caused a failure.
