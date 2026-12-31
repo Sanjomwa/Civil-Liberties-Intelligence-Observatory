@@ -209,53 +209,10 @@ description: |
   assumptions (e.g. a probe update introducing a new
   signal_backend_status value this CASE doesn't recognize).
 
-  TD-105 (2026-08-21): whatsapp's test_anomaly_flag arm now uses
-  whatsapp_web_accessible (stg.ooni_measurement_summary.sql) in place of
-  whatsapp_web_status = 'blocked'. An eight-check verification session
-  (2026-08-21) found whatsapp_web_status unreliable specifically at probe
-  test_version=0.9.0 -- that probe version's own plain-HTTP check against
-  http://web.whatsapp.com/ marks the whole web check "failed" whenever the
-  response isn't exactly HTTP 302, regardless of whether the HTTPS leg of
-  the same URL succeeded, and OONI's own backend scorer never reads this
-  field at all. This produced a real, measured false-positive rate (32-
-  33/33 matched pairs of this exact shape disagreed with OONI's own live
-  classification) concentrated entirely in the obsolete 0.9.0 install
-  base (100/100 directly-inspected raw rows carry a Meta-origin response
-  signature with a null HTTPS-leg failure -- the HTTPS check succeeded
-  every time). Probe 0.11.0 removes the flawed check; confirmed live that
-  every 0.11.0 whatsapp_web_status='blocked' row's whatsapp_web_failure
-  already matches $.requests[]'s HTTPS-leg failure field exactly (40/40
-  sampled), so recomputing from raw data changes nothing for 0.11.0 and
-  only reclassifies 0.9.0 rows where the HTTPS leg actually succeeded.
-  This bug was confirmed dashboard-facing, not internal-only:
-  features.ooni_weekly_signals -> the National Stress Observatory page's
-  weekly-signal protocol selector renders whatsapp's anomalous_rate
-  directly from this classification chain, live, today. Two other
-  conditions in this same OR-chain were investigated in the same
-  verification session: registration_server_status = 'blocked' (89%
-  genuinely correct against OONI's live classification across both probe
-  versions; a small, separate 2/562-row http_request_failed exception
-  exists but is too small and different in kind to fold into this fix)
-  was found NOT to share this shape and left untouched, while
-  whatsapp_endpoints_blocked_count > 0 (real, 1,042 rows, but
-  heterogeneous -- a small oracle check split ~50/50 against OONI's own
-  judgment) was flagged as needing its own dedicated investigation.
-
-  TD-105 build (2026-08-22): that dedicated investigation happened (two
-  follow-up sessions, 2026-08-21 and 2026-08-22) and found
-  whatsapp_endpoints_blocked_count > 0 actively wrong, not just
-  imprecise -- OONI's own live scorer disables this exact rule in its
-  source ("Disabled due to bug in the probe
-  https://github.com/ooni/probe-engine/issues/341"), and restricted to
-  the population where blocked_count was the ONLY driver, OONI agreed
-  with CLIO's ANOMALOUS call 0/131 times across two independent samples.
-  Removed from the OR-chain entirely (not thresholded), along with the
-  permanently-dead whatsapp_endpoints_dns_inconsistent_count > 0 -- see
-  that arm's own inline comment below for the full mechanism (branch
-  precedence: OONI's endpoint-accessibility check is only ever reached
-  after web/registration checks already pass). See reports.md's
-  2026-08-21 and 2026-08-22 TD-105 session entries (verification and
-  build) for the full account.
+  TD-105 (2026-08-21 and 2026-08-22): two corrections to whatsapp's
+  test_anomaly_flag. Their full account is in the comment block below this
+  header, moved there on 2026-12-31 because BigQuery stores at most 16,384
+  characters of description.
 
   TD-126 (2026-08-30, characterization then same-day build): whatsapp's
   test_anomaly_flag arm's third disjunct now uses whatsapp_registration_
@@ -373,6 +330,54 @@ columns:
       - name: accepted_values
         value: [SCORED, DISCARDED_OONI_ZERO_ACCURACY, DISCARDED_BAD_PROBE_VERSION, UNKNOWN_VERSION]
 @bruin */
+-- Moved from the description on 2026-12-31, unchanged (BigQuery limit).
+-- TD-105 (2026-08-21): whatsapp's test_anomaly_flag arm now uses
+-- whatsapp_web_accessible (stg.ooni_measurement_summary.sql) in place of
+-- whatsapp_web_status = 'blocked'. An eight-check verification session
+-- (2026-08-21) found whatsapp_web_status unreliable specifically at probe
+-- test_version=0.9.0 -- that probe version's own plain-HTTP check against
+-- http://web.whatsapp.com/ marks the whole web check "failed" whenever the
+-- response isn't exactly HTTP 302, regardless of whether the HTTPS leg of
+-- the same URL succeeded, and OONI's own backend scorer never reads this
+-- field at all. This produced a real, measured false-positive rate (32-
+-- 33/33 matched pairs of this exact shape disagreed with OONI's own live
+-- classification) concentrated entirely in the obsolete 0.9.0 install
+-- base (100/100 directly-inspected raw rows carry a Meta-origin response
+-- signature with a null HTTPS-leg failure -- the HTTPS check succeeded
+-- every time). Probe 0.11.0 removes the flawed check; confirmed live that
+-- every 0.11.0 whatsapp_web_status='blocked' row's whatsapp_web_failure
+-- already matches $.requests[]'s HTTPS-leg failure field exactly (40/40
+-- sampled), so recomputing from raw data changes nothing for 0.11.0 and
+-- only reclassifies 0.9.0 rows where the HTTPS leg actually succeeded.
+-- This bug was confirmed dashboard-facing, not internal-only:
+-- features.ooni_weekly_signals -> the National Stress Observatory page's
+-- weekly-signal protocol selector renders whatsapp's anomalous_rate
+-- directly from this classification chain, live, today. Two other
+-- conditions in this same OR-chain were investigated in the same
+-- verification session: registration_server_status = 'blocked' (89%
+-- genuinely correct against OONI's live classification across both probe
+-- versions; a small, separate 2/562-row http_request_failed exception
+-- exists but is too small and different in kind to fold into this fix)
+-- was found NOT to share this shape and left untouched, while
+-- whatsapp_endpoints_blocked_count > 0 (real, 1,042 rows, but
+-- heterogeneous -- a small oracle check split ~50/50 against OONI's own
+-- judgment) was flagged as needing its own dedicated investigation.
+--
+-- TD-105 build (2026-08-22): that dedicated investigation happened (two
+-- follow-up sessions, 2026-08-21 and 2026-08-22) and found
+-- whatsapp_endpoints_blocked_count > 0 actively wrong, not just
+-- imprecise -- OONI's own live scorer disables this exact rule in its
+-- source ("Disabled due to bug in the probe
+-- https://github.com/ooni/probe-engine/issues/341"), and restricted to
+-- the population where blocked_count was the ONLY driver, OONI agreed
+-- with CLIO's ANOMALOUS call 0/131 times across two independent samples.
+-- Removed from the OR-chain entirely (not thresholded), along with the
+-- permanently-dead whatsapp_endpoints_dns_inconsistent_count > 0 -- see
+-- that arm's own inline comment below for the full mechanism (branch
+-- precedence: OONI's endpoint-accessibility check is only ever reached
+-- after web/registration checks already pass). See reports.md's
+-- 2026-08-21 and 2026-08-22 TD-105 session entries (verification and
+-- build) for the full account.
 
 WITH summary AS (
   SELECT *
