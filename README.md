@@ -64,7 +64,7 @@ What CLIO is and isn't — network-measurement results from OONI probes, with co
 
 (screenshot withdrawn, Nov 2026)
 
-Country-level view of OONI weekly anomalous and blocked rates, with OONI protocol-escalation load shown alongside. Experimental values are labelled as such and have not been validated.
+OONI's weekly anomalous and blocked rates for each app, June 2023 to June 2025. A failed test isn't proof that the app was blocked.
 
 ### Protocol Intelligence
 

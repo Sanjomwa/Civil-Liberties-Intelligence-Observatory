@@ -54,8 +54,8 @@ serverPort = 8501
 
 [client]
 
-# cleaner exception traces for production dashboards
-showErrorDetails = true
+# visitors see a general message; the details go to the server log (TD-20)
+showErrorDetails = "none"
 
 # smoother rendering
 toolbarMode = "minimal"
