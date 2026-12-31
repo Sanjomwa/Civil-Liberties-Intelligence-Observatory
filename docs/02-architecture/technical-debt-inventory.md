@@ -422,6 +422,14 @@ The cost audit's strategy inventory ("46 of 47 SQL assets use `create+replace`")
 |---|---|---|---|
 | TD-102 | `stg.ooni_measurement_summary.sql`, `int.ooni_measurement_verdicts_candidate.sql` (signal branch) | Signal's `ANOMALOUS`-vs-OONI-`FAILED` disagreement (already partly fixed once via TD-93) had a second, live, unresolved shape at real scale: 50.5% disagreement, splitting cleanly by probe `test_version`. | **RESOLVED.** `test_version=0.2.3` traced to a one-time OONI data-quality patch (a dead Signal endpoint, documented in OONI's own devops runbook) and discarded accordingly. `test_version=0.2.2` traced to a separate, permanent defect (a different dead endpoint) — built, but the first attempt was too aggressive (discarding 2,200 rows version-wide when only 415 were actually flagged blocked, catching 1,785 rows of genuine "not blocked" evidence); caught by the build session's own second look and corrected in a follow-up to discard only the actually-blocked subset. Both shapes independently confirmed against OONI's live API as an exact match. |
 
+**Corrected 2026-12-31: the reason for 0.2.2 did not hold.** This version was said to test a dead server, `api.directory.signal.org`, every time. Its HTTP results say otherwise. None of the 1,776 scored `ok` measurements contacted it, and 392 of the 415 `blocked` ones did; OONI's rules SIG-B5 and SIG-B3 (ADR-0017) already drop those 392. CLIO's own rule still dropped 9, and none of the 9 had contacted that server. Because it dropped every `blocked` measurement and kept every `ok` one, a real block of Signal could not have shown in 0.2.2's results.
+
+- **Now:** 0.2.2 has the rule of 0.2.3. A measurement is dropped if it starts after 2023-11-06 16:00 UTC, whatever its result. No `ok` measurement of either version starts after that.
+- **5 of the 9 are counted, as ANOMALOUS** (27 and 28 June, 14 and 15 July, 14 September 2023): two timeouts, two connection resets and an unreachable network. OONI's API gives all five as anomalies, without an accuracy of 0.
+- **4 are still dropped** (6 November 2023, 22:39 to 23:44 UTC): `textsecure-service.whispersystems.org` did not resolve. OONI's API gives them accuracy 0, "bad test_version".
+- **Signal's scored measurements:** 35,095 → 35,100; ANOMALOUS 362 → 367. No sparse or low-sample flag and no detector flag changed.
+- **Open:** the header of `marts/dims/dim_ooni_zero_accuracy_rules.sql` still says "0.2.2: 9". Correct it with that table's next rebuild.
+
 ## TD-103 — logged 2026-08-20 during ADR-0013's dnscheck baseline audit, RESOLVED (root-caused; informs design, not a code fix)
 
 | ID | Location | Description | Recommended action |

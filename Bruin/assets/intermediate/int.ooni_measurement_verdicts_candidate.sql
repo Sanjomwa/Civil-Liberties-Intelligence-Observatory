@@ -285,24 +285,15 @@ description: |
   dated after OONI's own one-time November 2023 data-quality mutation
   (measurement_start_time > 2023-11-06T16:00:00 -- see that CASE's own
   inline comment for the full account and the exhaustive/near-exhaustive
-  verification behind it) -- a SEPARATE mechanism from signal
-  test_version=0.2.2's own, unrelated defect (a dead
-  api.directory.signal.org backend target). 0.2.2's fix started as a
-  version-wide dim_ooni_probe_version_accuracy discard in the first
-  build session, then was RESCOPED (same day, second build session)
-  to an inline signal_backend_status='blocked' predicate here instead,
-  once that first session's own post-fix validation found the
-  "poisons every measurement" premise did not hold against the real
-  population (only 415/2,200 rows, 18.9%, actually show
-  signal_backend_status='blocked'; the other 1,785 are genuine,
-  OONI-agreed 'ok' rows that should not be discarded). Do not conflate
-  any of these three mechanisms: 0.2.0 (dim table, genuinely
-  unconditional, OONI-confirmed version-wide) vs. 0.2.2 (inline,
-  status-gated, ~19% of the version) vs. 0.2.3 (inline, date-gated).
-  All three resolve to the same DISCARDED_BAD_PROBE_VERSION outcome
-  and precedence tier, deliberately -- see reports.md's 2026-08-22
-  TD-102 session entries (characterization, first build, rescoping
-  build).
+  verification behind it).
+  Changed 2026-12-31: test_version=0.2.2 follows the same rule. Its
+  earlier rule (every 'blocked' measurement dropped, every 'ok' one kept)
+  rested on a dead server, api.directory.signal.org, that 0.2.2 was said
+  to test unconditionally. None of the 9 measurements the rule still
+  reached had contacted it. 5 of them are now ANOMALOUS, 4 are still
+  dropped by the date. 0.2.2 is not discarded as a whole: its 1,785 'ok'
+  measurements don't meet this rule. 0.2.0 is separate (dim table, whole
+  version). Both resolve to DISCARDED_BAD_PROBE_VERSION.
 
   ADR-0017 (2026-11-22): OONI's CURRENT zero-accuracy rules now come first
   in probe_accuracy_gate. A measurement listed in
@@ -315,10 +306,10 @@ description: |
   signal measurements (14,141 of them previously
   DISCARDED_BAD_PROBE_VERSION, plus all 1,146 signal test_version 0.2.4
   measurements previously ANOMALOUS, ooni/probe#2636) and 2 tor
-  measurements with no targets. The three CLIO-only branches below
-  (dim 0.2.0, 0.2.3 date-gated, 0.2.2 blocked-only) are unchanged; they
-  now catch only the 15 signal measurements no current OONI rule covers
-  (0.2.2: 9, 0.2.3: 6), which keep DISCARDED_BAD_PROBE_VERSION.
+  measurements with no targets. The CLIO-only branches below stay; on
+  2026-11-22 they caught only the 15 signal measurements no OONI rule
+  covers (0.2.2: 9, 0.2.3: 6), and since 2026-12-31 they catch 10
+  (0.2.2: 4, 0.2.3: 6). Those keep DISCARDED_BAD_PROBE_VERSION.
   int.ooni_experiment_results reads the same table, so the observation
   level sets aside the same measurements.
 
@@ -643,7 +634,8 @@ verdicts AS (
       -- See this file's header and marts.dim_ooni_zero_accuracy_rules.
       WHEN za.ooni_zero_accuracy_rule_id IS NOT NULL THEN 'DISCARDED_OONI_ZERO_ACCURACY'
       WHEN dim.is_known_bad_version IS TRUE THEN 'DISCARDED_BAD_PROBE_VERSION'
-      -- TD-102 (2026-08-22, characterization through build sessions).
+      -- TD-102 (2026-08-22; 0.2.2 joined this branch on 2026-12-31, see
+      -- the end of this comment).
       -- signal test_version=0.2.3 measurements dated after OONI's own
       -- one-time November 2023 ClickHouse data-quality mutation
       -- (documented in OONI's own devops runbook, citing
@@ -657,16 +649,10 @@ verdicts AS (
       -- agreement, correctly left ANOMALOUS below); a 76-row post-cutoff
       -- sample shows 100% disagreement (OONI's real verdict is FAILED,
       -- not ANOMALOUS) -- a perfect split, zero exceptions on either
-      -- side. This is genuinely date-gated, unlike 0.2.2's SEPARATE,
-      -- unrelated, version-wide defect (a dead api.directory.signal.org
-      -- backend target tested unconditionally since 0.2.2 first shipped
-      -- -- see marts.dim_ooni_probe_version_accuracy's own 0.2.2 row for
-      -- that mechanism; do not conflate the two). Expressed as an inline
-      -- predicate here, not as a dim_ooni_probe_version_accuracy row,
-      -- because that table's grain is (test_name, test_version) only --
-      -- no date dimension -- and this is the only confirmed case in this
-      -- project needing one, per this project's own "no abstraction
-      -- before at least two concrete cases justify it" principle.
+      -- side. Expressed as an inline predicate here, not as a
+      -- dim_ooni_probe_version_accuracy row, because that table's grain
+      -- is (test_name, test_version) only -- no date dimension -- and
+      -- this one event is the only case in this project needing one.
       -- Deliberately reuses DISCARDED_BAD_PROBE_VERSION's exact existing
       -- label and downstream NULL-routing (see the ooni_verdict CASE
       -- below, unchanged by this fix) rather than inventing a new state:
@@ -677,38 +663,28 @@ verdicts AS (
       -- non-reproducible OONI-side correction would be the wrong
       -- provenance posture; DISCARDED_BAD_PROBE_VERSION's existing
       -- "probe-side defect makes this measurement uninformative"
-      -- semantics are the correct fit. 1,223 live rows affected
-      -- (0.2.3's post-cutoff population), 0 rows of 0.2.3's 12-row
-      -- pre-cutoff population touched. See reports.md's 2026-08-22
-      -- TD-102 session entries (characterization, verification, build)
-      -- for the full account.
+      -- semantics are the correct fit.
+      --
+      -- 0.2.2 (changed 2026-12-31). Until then every 'blocked' 0.2.2
+      -- measurement was dropped and every 'ok' one kept, because 0.2.2
+      -- was said to test a dead server, api.directory.signal.org,
+      -- unconditionally. It doesn't: that server is absent from all
+      -- 1,776 scored 'ok' measurements and from the 9 this rule still
+      -- reached. Of 415 'blocked' ones, 392 contacted it, and OONI's
+      -- rules SIG-B5 and SIG-B3 (first WHEN above) already drop those.
+      -- 5 of the 9 (June to September 2023) are timeouts, resets and
+      -- an unreachable network that OONI scores as anomalies: now
+      -- counted. 4 (2023-11-06, 22:39 to 23:44 UTC) failed to resolve
+      -- textsecure-service.whispersystems.org, and OONI gives them
+      -- "bad test_version": still dropped, by the date.
+      -- The condition must not read signal_backend_status: dropping one
+      -- outcome and keeping the other hides real failures. No 'ok'
+      -- measurement of either version starts after the cutoff.
+      -- On 2026-12-31 this branch drops 10 measurements (0.2.2: 4,
+      -- 0.2.3: 6); OONI's rules drop the rest first.
       WHEN s.test_name = 'signal'
-        AND s.test_version = '0.2.3'
+        AND s.test_version IN ('0.2.2', '0.2.3')
         AND s.measurement_start_time > TIMESTAMP('2023-11-06T16:00:00')
-        THEN 'DISCARDED_BAD_PROBE_VERSION'
-      -- TD-102 (2026-08-22, RESCOPED in a second build session, same
-      -- day). The dead https://api.directory.signal.org/ backend
-      -- target signal 0.2.2 tests unconditionally (removed in 0.2.3)
-      -- is real, but a first build session's own post-fix validation
-      -- found it does NOT poison every 0.2.2 measurement the way the
-      -- original source-diff reading implied: of 0.2.2's 2,200 live
-      -- rows, only 415 (18.9%) show signal_backend_status='blocked';
-      -- the other 1,785 (81.1%) show 'ok' and are independently
-      -- OONI-agreed 'ok' in a live-API matched-pair sample (16/16 in
-      -- a 20-row check). Narrowed from a version-wide
-      -- dim_ooni_probe_version_accuracy discard (marts.
-      -- dim_ooni_probe_version_accuracy's 0.2.2 row is now back to
-      -- is_known_bad_version=FALSE -- see that table's own comment)
-      -- to exactly this: only rows where 0.2.2's dead-endpoint probe
-      -- actually manifested as a blocked measurement. SEPARATE from
-      -- 0.2.3's own, different, date-gated predicate immediately
-      -- above -- do not conflate the two. 415 live rows affected.
-      -- See reports.md's 2026-08-22 TD-102 session entries
-      -- (characterization, first build, rescoping build) for the
-      -- full account.
-      WHEN s.test_name = 'signal'
-        AND s.test_version = '0.2.2'
-        AND s.signal_backend_status = 'blocked'
         THEN 'DISCARDED_BAD_PROBE_VERSION'
       WHEN dim.is_known_bad_version IS FALSE THEN 'SCORED'
       ELSE 'UNKNOWN_VERSION'

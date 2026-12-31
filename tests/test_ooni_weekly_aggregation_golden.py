@@ -170,7 +170,9 @@ rows the version-wide predicate did, within this specific window. The
 lands entirely outside this window, elsewhere in 0.2.2's broader date
 range -- do not read the unchanged numbers above as evidence the
 rescoping had no effect. See reports.md's 2026-08-22 TD-102 rescoping
-session entry for the full account.
+session entry for the full account. (2026-12-31: the 0.2.2 predicate now
+goes by date, like 0.2.3's, and not by signal_backend_status; the window
+starts after that date, so no number here changes.)
 
 RE-FROZEN (TD-126, 2026-08-30): `ooni_verdict_weekly`'s `whatsapp` values
 changed after int.ooni_measurement_verdicts_candidate.sql repointed the

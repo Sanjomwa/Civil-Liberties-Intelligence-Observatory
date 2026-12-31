@@ -33,6 +33,7 @@ CLIO classifies OONI data at two levels: one verdict per measurement (`int.ooni_
    - The two Tor measurements with no targets are adopted.
    - **DNSCheck's unsupported-test branch is not adopted as an exclusion.** It is recorded as "OONI gives no verdict for this test" and disclosed as a limit.
    - CLIO's 15 existing Signal exclusions that no current OONI rule covers are kept, with their reason documented.
+     - *Note, 2026-12-31 (TD-102):* there are now 10: 4 of test version 0.2.2 and 6 of 0.2.3, all from 6 November 2023, after 16:00 UTC. The other 5, of 0.2.2 and from June to September 2023, are counted as ANOMALOUS: the reason documented for them, a dead server, did not hold.
    - OONI's two date-consistency rules can't be computed from CLIO's stored fields (they need `measurement_uid`). They are recorded as a limit.
 5. **Rebuild only through `Bruin/scripts/safe_run/safe_materialize.py`**, with before-and-after figures for every changed asset.
 

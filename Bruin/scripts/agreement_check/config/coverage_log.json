@@ -6,14 +6,14 @@
       "test_type": "signal",
       "ooni_verdict": "OK",
       "failure_type": "none",
-      "last_sampled_at": "2026-11-30T16:52:05.590231+00:00",
+      "last_sampled_at": "2026-12-31T10:13:42.721513+00:00",
       "sampled_count": 10
     },
     "signal|None|none": {
       "test_type": "signal",
       "ooni_verdict": null,
       "failure_type": "none",
-      "last_sampled_at": "2026-11-30T16:52:08.866345+00:00",
+      "last_sampled_at": "2026-12-31T10:13:45.844022+00:00",
       "sampled_count": 10
     },
     "signal|FAILED|signal_legacy_nxdomain": {
@@ -27,14 +27,14 @@
       "test_type": "signal",
       "ooni_verdict": "ANOMALOUS",
       "failure_type": "none",
-      "last_sampled_at": "2026-11-30T16:52:11.724066+00:00",
+      "last_sampled_at": "2026-12-31T10:13:48.789459+00:00",
       "sampled_count": 10
     },
     "signal|None|signal_legacy_nxdomain": {
       "test_type": "signal",
       "ooni_verdict": null,
       "failure_type": "signal_legacy_nxdomain",
-      "last_sampled_at": "2026-11-30T16:52:14.369158+00:00",
+      "last_sampled_at": "2026-12-31T10:13:51.921593+00:00",
       "sampled_count": 10
     },
     "dnscheck|OK|none": {

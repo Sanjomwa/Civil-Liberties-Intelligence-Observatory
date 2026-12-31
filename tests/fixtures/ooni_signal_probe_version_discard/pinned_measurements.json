@@ -1,5 +1,5 @@
 {
-  "_comment": "TD-102 (2026-08-22, characterization + first build + RESCOPING build sessions) pinned panel for signal's three SEPARATE probe-version discard rules: 0.2.0 (pre-existing, version-wide, dim table), 0.2.2 (rescoped in the second build session from version-wide to an inline signal_backend_status='blocked' predicate in int.ooni_measurement_verdicts_candidate.sql, ~415/2,200 rows -- NOT the dim table anymore), and 0.2.3 post-2023-11-06T16:00:00 (date-gated, inline). Ground truth is OONI's own live /api/v1/measurements API for every row, fetched and cross-checked against the post-fix materialized table. RESCOPING NOTE: entries 1-3 replace the first build session's original 0.2.2 pair -- that session's own row 2 (OONI-real=OK, measurement_id 9a24100d63e37cb1cf0ad8231d73358083529a86d550d631d59853c629650171) was discarded under the version-wide rule; under the corrected, narrower rule it is now RESTORED to OK, and its expected_ooni_verdict/note below reflect that. A second restore example (entry 3) was added in the rescoping session to strengthen coverage of the newly-important 'OK rows must NOT be discarded' claim, which the first build session did not itself verify as a claim worth checking.",
+  "_comment": "TD-102 (2026-08-22, characterization + first build + RESCOPING build sessions) pinned panel for signal's three SEPARATE probe-version discard rules: 0.2.0 (pre-existing, version-wide, dim table), 0.2.2 (rescoped in the second build session from version-wide to an inline signal_backend_status='blocked' predicate in int.ooni_measurement_verdicts_candidate.sql, ~415/2,200 rows -- NOT the dim table anymore), and 0.2.3 post-2023-11-06T16:00:00 (date-gated, inline). Ground truth is OONI's own live /api/v1/measurements API for every row, fetched and cross-checked against the post-fix materialized table. RESCOPING NOTE: entries 1-3 replace the first build session's original 0.2.2 pair -- that session's own row 2 (OONI-real=OK, measurement_id 9a24100d63e37cb1cf0ad8231d73358083529a86d550d631d59853c629650171) was discarded under the version-wide rule; under the corrected, narrower rule it is now RESTORED to OK, and its expected_ooni_verdict/note below reflect that. A second restore example (entry 3) was added in the rescoping session to strengthen coverage of the newly-important 'OK rows must NOT be discarded' claim, which the first build session did not itself verify as a claim worth checking. CHANGED 2026-12-31: 0.2.2 has no rule of its own any more. It shares 0.2.3's date rule (start after 2023-11-06T16:00:00), whatever its signal_backend_status; entries 2 and 3 pin that change, and the notes of the older entries describe the rules of their time.",
   "entries": [
     {
       "measurement_id": "01759ec1c6d622645e139d53c8f9fbc8e87a8f869b12d89962d28ebc0ae1ed61",
@@ -10,7 +10,29 @@
       "signal_backend_status": "blocked",
       "before_fix_verdict": "ANOMALOUS",
       "expected_ooni_verdict": null,
-      "note": "0.2.2 discard, rescoped fix (signal_backend_status='blocked' inline predicate, not the dim table): dead api.directory.signal.org backend target poisons this measurement, which does show the blocked status the rescoped predicate keys on. OONI's own live API agrees this measurement is not a real ANOMALOUS detection (anomaly=true, failure=true, accuracy=0.0 -- OONI's own real verdict is FAILED, not ANOMALOUS). Still discarded (NULL) after the rescoping, unchanged from the first build session."
+      "note": "0.2.2 before the cutoff, dropped by OONI's rule SIG-B5 (engine version below 3.17.2, ADR-0017), not by a CLIO rule: probe_accuracy_gate is DISCARDED_OONI_ZERO_ACCURACY. It did contact api.directory.signal.org, as every 0.2.2 measurement that SIG-B5 drops did. OONI's API gave accuracy=0.0 in August 2026. Note corrected 2026-12-31; it used to credit CLIO's own 0.2.2 rule, which is gone."
+    },
+    {
+      "measurement_id": "847b8f033e2e2e8e4b9de5b4d24a4c5cac8a063c7afffa2945d29d18a7a3fa8b",
+      "report_id": "20230628T153629Z_signal_KE_33771_n1_FcBwOS6ohhYgAV6W",
+      "test_version": "0.2.2",
+      "measurement_start_time": "2023-06-28T15:36:31Z",
+      "signal_backend_failure": "connection_reset",
+      "signal_backend_status": "blocked",
+      "before_fix_verdict": null,
+      "expected_ooni_verdict": "ANOMALOUS",
+      "note": "0.2.2 before the cutoff, one of the 5 measurements that CLIO's old blocked-only rule dropped and that are counted since 2026-12-31. The reset was on cdn2.signal.org; it never contacted api.directory.signal.org. OONI's API, 2026-12-31: anomaly=true, failure=false, no accuracy score."
+    },
+    {
+      "measurement_id": "6bda41498dc09db4012c049175ae0fbc5f81d6b00e52f0109468e8bf5421f2bf",
+      "report_id": "20231106T230115Z_signal_KE_37061_n1_5L2rWnJzdEe9VJb9",
+      "test_version": "0.2.2",
+      "measurement_start_time": "2023-11-06T23:01:18Z",
+      "signal_backend_failure": "android_dns_cache_no_data",
+      "signal_backend_status": "blocked",
+      "before_fix_verdict": null,
+      "expected_ooni_verdict": null,
+      "note": "0.2.2 after the cutoff, one of the 4 measurements still dropped by CLIO's date rule: textsecure-service.whispersystems.org did not resolve, on the evening it was shut down. No OONI rule in ADR-0017 covers it (SIG-B3 starts on 2023-11-07), but OONI's API, 2026-12-31, gives accuracy=0.0, 'bad test_version'."
     },
     {
       "measurement_id": "9a24100d63e37cb1cf0ad8231d73358083529a86d550d631d59853c629650171",
