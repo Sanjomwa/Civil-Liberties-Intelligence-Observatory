@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import streamlit as st
 
+from core.constants import OONI_FIRST_DAY, OONI_LAST_DAY
+from core.periods import long_date
+
 
 def render_data_status(label: str, value: str, help_text: str | None = None) -> None:
     """Render a compact status pill using Streamlit's built-in metric style."""
@@ -94,6 +97,27 @@ def render_confidence_badge(label: str, value, color: str) -> None:
         """,
         unsafe_allow_html=True,
     )
+
+
+DATA_UNAVAILABLE = (
+    "The data can't be loaded right now. Please try again in a few minutes."
+)
+DATA_PERIOD = (
+    f"The data runs from {long_date(OONI_FIRST_DAY)} to {long_date(OONI_LAST_DAY)}."
+)
+NO_DATA_FOR_DATES = f"No OONI data for these dates. {DATA_PERIOD}"
+
+
+def render_data_unavailable() -> None:
+    """A query failed (TD-20). The details are in the server's log only."""
+
+    st.error(DATA_UNAVAILABLE)
+
+
+def render_no_data() -> None:
+    """A query worked and found nothing for the chosen dates."""
+
+    st.info(NO_DATA_FOR_DATES)
 
 
 def render_guardrail_warning(message: str) -> None:

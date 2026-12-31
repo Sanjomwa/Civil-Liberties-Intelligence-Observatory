@@ -131,12 +131,15 @@ SNAPSHOT = pd.Timestamp("2026-12-02 00:00:00", tz="UTC")
 
 def _asn_frame():
     base = {
-        "network_class": "OTHER",
         "blocking_signal_rate_per_1000": 0.0,
         "kenya_blocking_signal_rate_per_1000": 1.0,
         "rate_vs_kenya": 0.0,
         "observations_non_tcp": 2000,
         "blocking_signals_non_tcp": 0,
+        "blocking_signals_dnscheck": 0,
+        "blocking_signals_app_tests": 0,
+        "country_blocking_signals_dnscheck": 8,
+        "country_blocking_signals_non_tcp": 10,
         "observed_days_non_tcp": 40,
         "evidence_sufficient": True,
         "score_band": "LOW",
@@ -153,7 +156,7 @@ def _asn_frame():
         "worst_week_start_date": None,
         "worst_week_requests": None,
         "worst_week_failed_not_counted": None,
-        "reporting_version": "asn_behavior_profile_mart_v9",
+        "reporting_version": "asn_behavior_profile_mart_v10",
         "intelligence_version": "protocol_relationships_v3",
         "snapshot_at": SNAPSHOT,
     }

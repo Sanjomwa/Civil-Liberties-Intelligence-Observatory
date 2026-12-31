@@ -7,7 +7,9 @@ from core.state import init_state
 from core.config import COUNTRY
 from core.filters import render_sidebar
 from core.theme import inject_css
+from services.bq import DataUnavailable
 from services.marts import get_asn_behavior
+from components.status import DATA_PERIOD, render_data_unavailable
 from components.trust import (
     attribution_footer,
     csv_download_button,
@@ -31,14 +33,23 @@ init_state()
 render_sidebar(show_date_filter=False)
 
 
+# The title comes before the query, so that a page without data has a name.
+st.title("🛰️ Network Measurement Profiles (ASN)")
+
+
 # ============================================================
 # DATA
 # ============================================================
 
-df = get_asn_behavior()
+try:
+    df = get_asn_behavior()
+except DataUnavailable:
+    render_data_unavailable()
+    st.stop()
 
 if df.empty:
-    st.warning("No ASN behavioral intelligence available.")
+    # This page has no dates to choose, so not "for these dates".
+    st.info(f"No OONI data. {DATA_PERIOD}")
     st.stop()
 
 latest = df.iloc[0]
@@ -104,12 +115,53 @@ def _worst_week_text(row):
     )
 
 
-def _rate_text(value):
-    return "N/A" if pd.isna(value) else f"{value:.2f}"
+# TD-192: a network without enough tests shows no rate and no ratio, because
+# 0.00 from 40 observations would read as "clean".
+NOT_ENOUGH = SCORE_BAND_LABELS["INSUFFICIENT_EVIDENCE"]
 
 
-def _vs_kenya_text(value):
-    return "N/A" if pd.isna(value) else f"{value:.1f}× Kenya rate"
+def _rate_text(row):
+    if row["score_band"] == "INSUFFICIENT_EVIDENCE":
+        return NOT_ENOUGH
+    return f"{row['blocking_signal_rate_per_1000']:.2f}"
+
+
+def _vs_kenya_text(row):
+    if row["score_band"] == "INSUFFICIENT_EVIDENCE":
+        return NOT_ENOUGH
+    return f"{row['rate_vs_kenya']:.1f}× Kenya rate"
+
+
+def _signal_source_text(row):
+    """What the rate rests on, and how much of it is the DNS resolver test."""
+    days = int(row["observed_days_non_tcp"])
+    signals = int(row["blocking_signals_non_tcp"])
+    dnscheck = int(row["blocking_signals_dnscheck"])
+    text = (
+        f"From {int(row['observations_non_tcp']):,} observations on {days} "
+        f"{'day' if days == 1 else 'days'}. Of {signals:,} blocking signals, "
+        f"{dnscheck:,} come from OONI's test of DNS resolvers (dnscheck) and "
+        f"{int(row['blocking_signals_app_tests']):,} from app tests."
+    )
+    if 2 * dnscheck > signals and row["score_band"] != "INSUFFICIENT_EVIDENCE":
+        text += (
+            " **Most of this figure comes from the DNS resolver test.** It "
+            "says little about whether apps worked on this network."
+        )
+    return text
+
+
+def _kenya_text(row):
+    share = 100 * (
+        row["country_blocking_signals_dnscheck"]
+        / row["country_blocking_signals_non_tcp"]
+    )
+    return (
+        f"Kenya rate: {row['kenya_blocking_signal_rate_per_1000']:.3f} "
+        "blocking signals per 1,000 observations (all networks pooled, "
+        f"including this one; TCP excluded). {share:.0f}% of Kenya's blocking "
+        "signals come from that test."
+    )
 
 
 def _asn_sort_key(label):
@@ -130,11 +182,10 @@ df = df.reset_index(drop=True)
 # HEADER
 # ============================================================
 
-st.title("🛰️ Network Measurement Profiles (ASN)")
-
 st.warning(
     "Figures on this page describe OONI measurements taken from probes on "
-    "each network: how often those measurements carried a blocking signal. "
+    "each network: how often single checks (observations) carried a blocking "
+    "signal. "
     "They do not show what a network operator did. Blocking seen from a "
     "network can come from upstream or transit networks, or from the "
     "destination service itself. The figures are experimental and have not "
@@ -147,21 +198,22 @@ st.warning(
     "counts a blocking signal only when a test shows a recognised sign, such "
     "as a forged DNS answer or a cut connection. Other failed requests, "
     "mostly timeouts, are not counted, because an outage, a fault at the "
-    "service and a block can all look like that. They are shown separately "
-    "below."
+    "service and a block can all look like that. Below you find only the "
+    "failed web requests of the Telegram, WhatsApp and Signal tests. Failed "
+    "name lookups, connections and TLS handshakes aren't shown on this page."
 )
 
 st.info("Lifetime figures (June 2023 – June 2025).")
 
 st.caption(f"""
-Measurement profiles for OONI probes on {COUNTRY} networks.
+Measurement profiles for OONI probes on networks used in {COUNTRY} (a few are registered abroad).
 
 Each profile summarizes:
 
-• blocking signals per 1,000 observations from probes on the network, compared with the same rate for all of Kenya
-• how many requests failed without being counted as blocking signals, and the worst week for one app
-• which protocol had the highest mean signal rate
-• how much measurement coverage the network has (evidence reliability)
+- blocking signals per 1,000 observations from probes on the network, compared with the same rate for all of Kenya
+- how many requests failed without being counted as blocking signals, and the worst week for one app
+- which protocol had the highest mean signal rate
+- how much measurement coverage the network has (evidence reliability)
 
 **ASN here is the network OONI probes measured from, not a confirmed
 location of interference (TD-95).** These profiles reflect what was
@@ -203,13 +255,15 @@ c1, c2 = st.columns(2)
 
 c1.metric(
     "Blocking signals per 1,000 observations (experimental)",
-    _rate_text(row["blocking_signal_rate_per_1000"])
+    _rate_text(row)
 )
+c1.caption(_signal_source_text(row))
 
 c2.metric(
     "Compared with Kenya",
-    _vs_kenya_text(row["rate_vs_kenya"])
+    _vs_kenya_text(row)
 )
+c2.caption(_kenya_text(row))
 
 c3, c4 = st.columns(2)
 
@@ -245,7 +299,10 @@ st.caption(
     "Web requests made by the Telegram, WhatsApp and Signal tests. CLIO "
     "doesn't count these failures as blocking signals and doesn't say what "
     "caused them. The worst week is chosen from weeks, starting on Saturday, "
-    "with at least 20 tests of that app."
+    "with at least 20 tests of that app. The worst week is the one with the "
+    "highest share of failures that weren't counted as blocking signals. "
+    "Counted signals play no part in the choice. About 1% of these failures "
+    "were probably counted once already, at the TLS layer."
 )
 
 c5, _ = st.columns(2)
@@ -253,12 +310,6 @@ c5, _ = st.columns(2)
 c5.metric(
     "Protocol with highest mean signal rate",
     protocol_label(row["dominant_protocol"])
-)
-
-st.caption(
-    f"Kenya rate: {row['kenya_blocking_signal_rate_per_1000']:.3f} blocking "
-    "signals per 1,000 observations (all networks pooled, including this one; "
-    "TCP excluded)."
 )
 
 st.divider()
@@ -293,7 +344,6 @@ st.subheader("ASN Measurement Table")
 table_df = df[
     [
         "display_asn",
-        "network_class",
         "dominant_protocol",
         "blocking_signal_rate_per_1000",
         "rate_vs_kenya",
@@ -301,6 +351,9 @@ table_df = df[
         "data_reliability_score",
     ]
 ].copy()
+table_df["blocking_signal_rate_per_1000"] = df.apply(_rate_text, axis=1)
+table_df["rate_vs_kenya"] = df.apply(_vs_kenya_text, axis=1)
+table_df["data_reliability_score"] = table_df["data_reliability_score"].round(2)
 table_df["score_band"] = table_df["score_band"].map(score_band_label)
 # TD-190: straight after the rate-against-Kenya column.
 after_band = table_df.columns.get_loc("score_band") + 1
@@ -315,7 +368,22 @@ table_df.insert(
     df.apply(_worst_week_text, axis=1),
 )
 table_df["dominant_protocol"] = table_df["dominant_protocol"].map(protocol_label)
-table_df["rate_vs_kenya"] = table_df["rate_vs_kenya"].map(_vs_kenya_text)
+
+# The file also says how much each rate rests on.
+csv_df = table_df.copy()
+after_rate = csv_df.columns.get_loc("blocking_signal_rate_per_1000") + 1
+for offset, column in enumerate(
+    ["observations_non_tcp", "blocking_signals_non_tcp", "observed_days_non_tcp"]
+):
+    csv_df.insert(after_rate + offset, column, df[column])
+
+# These two columns are text, because some rows have words in place of a
+# number. Padded to one width, they still sort by size.
+for column in ["blocking_signal_rate_per_1000", "rate_vs_kenya"]:
+    width = max(
+        (len(text) for text in table_df[column] if text != NOT_ENOUGH), default=0
+    )
+    table_df[column] = table_df[column].str.rjust(width)
 
 st.caption(
     "Sorted by ASN number. Click a column header to sort by another column; "
@@ -328,11 +396,8 @@ st.dataframe(
     hide_index=True,
     column_config={
         "display_asn": "ASN",
-        "network_class": "Network class",
         "dominant_protocol": "Protocol with highest mean signal rate",
-        "blocking_signal_rate_per_1000": st.column_config.NumberColumn(
-            "Blocking signals per 1,000 observations", format="%.2f"
-        ),
+        "blocking_signal_rate_per_1000": "Blocking signals per 1,000 observations",
         "rate_vs_kenya": "Compared with Kenya",
         "score_band": "Blocking-signal rate against Kenya",
         "failed_requests_not_counted": "Failed requests not counted",
@@ -345,14 +410,20 @@ st.dataframe(
 )
 
 csv_download_button(
-    table_df,
+    csv_df,
     title="CLIO ASN measurement table (lifetime, June 2023 – June 2025)",
     slug="asn_measurement_table",
     key="csv_asn_table",
     snapshot_at=latest["snapshot_at"],
     range_text="June 2023 – June 2025 (lifetime)",
+    notes=(
+        "Experimental, not validated. Do not use these figures to name or "
+        "accuse a network operator.",
+        "Blocking signals only. Most failures are timeouts and are not "
+        "counted as blocking signals.",
+    ),
 )
 
 st.divider()
 
-attribution_footer(["OONI"], snapshot_at=latest["snapshot_at"])
+attribution_footer(["OONI"], latest["snapshot_at"])

@@ -57,6 +57,10 @@ def _weekly_stub(apps=("dnscheck", "telegram")):
                 "week_start_date": week,
                 "test_name": app,
                 "anomalous_rate": 0.01 * (i + 1),
+                "anomalous_count": i + 1,
+                "anomalous_total_scored": 100,
+                "blocked_count": 2 * (i + 1),
+                "blocked_total_observations": 100,
                 "anomalous_zscore_12w": 0.0,
                 "anomalous_sparse_baseline_flag": False,
                 "anomalous_low_sample_flag": app == "telegram" and i == 1,
@@ -90,8 +94,8 @@ def test_weekly_page_defaults_to_telegram_with_two_panels_and_flags():
     fig = _weekly_fig(at)
     layout = fig["layout"]
     assert "yaxis" in layout and "yaxis2" in layout
-    assert layout["yaxis"]["tickformat"] == ".1%"
-    assert layout["yaxis2"]["tickformat"] == ".1%"
+    assert layout["yaxis"]["tickformatstops"]
+    assert layout["yaxis2"]["tickformatstops"]
 
     flagged = [t for t in fig["data"] if t.get("mode") == "markers"]
     assert len(flagged) == 2
@@ -99,12 +103,16 @@ def test_weekly_page_defaults_to_telegram_with_two_panels_and_flags():
     # Telegram's only flagged week is on the anomalous panel.
     assert len(flagged[0]["x"]) == 1
     assert len(flagged[1]["x"]) == 0
-    # Week end = start + 6 days, shown as a preformatted string.
+    # The days of the week and the counts, as one preformatted string.
     line = next(t for t in fig["data"] if t.get("mode") != "markers")
-    assert line["customdata"][0] == "09 May 2025"
+    assert line["customdata"][0] == "3–9 May 2025: 1.00%, 1 of 100 tests"
 
-    assert any("separate panels" in c.value for c in at.caption)
-    assert any("open grey circles" in c.value for c in at.caption)
+    assert any("kept apart on purpose" in m.value for m in at.markdown)
+    assert any(
+        c.value.startswith("Of 4 weeks shown for telegram, 1 is marked with a "
+                           "grey circle")
+        for c in at.caption
+    )
     assert any(c.value.startswith("\nReporting:") or "Features: f1" in c.value
                for c in at.caption)
 
@@ -201,8 +209,8 @@ def test_per_app_chart_rate_view_is_a_share():
     # Summed numerator over summed denominator: 10 / 200, not the mean of
     # the monthly rates' own sums.
     assert ys == [0.05]
-    assert any("Counts depend on how many tests were run" in c.value
-               for c in at.caption)
+    assert any("The table gives the number of checks." in i.value
+               for i in at.info)
     assert any("has no version labels" in c.value for c in at.caption)
 
 
@@ -210,7 +218,13 @@ def test_per_app_chart_rate_view_is_a_share():
 
 def test_asn_table_is_ordered_by_asn_number():
     base = {
-        "network_class": "MOBILE",
+        "observations_non_tcp": 5000,
+        "blocking_signals_non_tcp": 5,
+        "blocking_signals_dnscheck": 2,
+        "blocking_signals_app_tests": 3,
+        "country_blocking_signals_dnscheck": 8,
+        "country_blocking_signals_non_tcp": 10,
+        "observed_days_non_tcp": 90,
         "dominant_protocol": "tls",
         "blocking_signal_rate_per_1000": 1.0,
         "kenya_blocking_signal_rate_per_1000": 1.0,
@@ -225,7 +239,7 @@ def test_asn_table_is_ordered_by_asn_number():
         "worst_week_start_date": pd.Timestamp("2024-11-16"),
         "worst_week_requests": 40,
         "worst_week_failed_not_counted": 2,
-        "reporting_version": "v9",
+        "reporting_version": "v10",
         "snapshot_at": pd.Timestamp("2026-12-20"),
     }
     # Rate order would be 9999, 33771, unknown, 64500; ASN order differs.
@@ -277,9 +291,9 @@ def test_weekly_legend_is_horizontal_and_axis_titles_are_short():
     assert layout["yaxis"]["title"]["text"] == "Anomalous rate"
     assert layout["yaxis2"]["title"]["text"] == "Blocked rate"
     assert any(
-        c.value.startswith("Top panel: anomalous rate, the share of scored "
-                           "measurements. Bottom panel: blocked rate")
-        for c in at.caption
+        "**Anomalous rate:** the share of tests" in m.value
+        and "**Blocked rate:** the share of single checks" in m.value
+        for m in at.markdown
     )
 
 
@@ -288,9 +302,9 @@ def test_protocol_kpi_labels_render_in_two_wide_rows():
     assert not at.exception
     labels = [m.label for m in at.metric]
     assert labels[:4] == [
+        "Shift days (one per date and protocol)",
+        "Single-network days (one per date and protocol)",
         "Protocols monitored in range",
-        "Protocol-level shift days in range",
-        "Single-network days in range",
         "Peak stress in range",
     ]
     assert labels[6:10] == [
@@ -315,13 +329,13 @@ def test_which_days_dates_have_no_time_part():
 
 def test_per_app_info_text_depends_on_the_radio():
     at = _protocol_run()
-    assert any("counts, not rates" in i.value for i in at.info)
+    assert any("A taller bar can simply mean more tests" in i.value for i in at.info)
 
     at.radio(key="per_app_measure").set_value("Blocking-signal rate")
     at = _protocol_run(at)
     assert not at.exception
-    info = [i.value for i in at.info if "(TD-95)." in i.value]
+    info = [i.value for i in at.info if "what a probe in Kenya saw" in i.value]
     assert len(info) == 1
-    assert "counts, not rates" not in info[0]
-    assert "(2025-06-01 for June 2025)" not in info[0]
-    assert "totals over the selected range, not monthly values" in info[0]
+    # In the rate view a bar is a share, which more tests don't make taller.
+    assert "taller bar" not in info[0]
+    assert info[0].startswith("A bar shows the share of single checks")

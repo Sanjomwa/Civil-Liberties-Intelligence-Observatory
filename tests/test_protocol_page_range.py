@@ -101,19 +101,24 @@ def test_range_kpis_ranking_and_day_view_default():
     metrics = _metrics(at)
     kpi_labels = list(metrics)[:4]
     assert kpi_labels == [
+        "Shift days (one per date and protocol)",
+        "Single-network days (one per date and protocol)",
         "Protocols monitored in range",
-        "Protocol-level shift days in range",
-        "Single-network days in range",
         "Peak stress in range",
     ]
     assert not any(any(ch.isdigit() for ch in label) for label in kpi_labels)
     assert metrics["Protocols monitored in range"] == "4"
-    assert metrics["Protocol-level shift days in range"] == "1"
-    assert metrics["Single-network days in range"] == "2"
+    assert metrics["Shift days (one per date and protocol)"] == "1"
+    assert metrics["Single-network days (one per date and protocol)"] == "2"
     assert metrics["Peak stress in range"] == "100.00"
 
     captions = [c.value for c in at.caption]
-    assert any("Peak stress: http on 02 Jun 2025" in c for c in captions)
+    assert "They fall on 1 and 2 different dates." in captions
+    # http and tls both reach 100: the tie is said, not hidden (TD-192).
+    assert (
+        "Peak stress 100.00, reached on 2 protocol-days. The first: http on "
+        "02 Jun 2025."
+    ) in captions
 
     # [0] is the "Which days?" table, [1] the Day view table.
     ranking = at.dataframe[2].value
@@ -129,7 +134,7 @@ def test_day_view_follows_chosen_day():
     at = _run()
     at.selectbox[0].select("http")
     at = _run(at)
-    at.date_input(key="inspect_day").set_value(D1)
+    at.date_input(key="inspect_day_box").set_value(D1)
     at = _run(at)
     assert not at.exception
 

@@ -102,7 +102,7 @@ def test_asn_mart_rate_is_non_tcp_pooled():
         "1000 * SAFE_DIVIDE( SUM(blocking_signal_events), SUM(observation_count) ) "
         "AS kenya_blocking_signal_rate_per_1000"
     ) in sql
-    assert "'asn_behavior_profile_mart_v9' AS reporting_version" in sql
+    assert "'asn_behavior_profile_mart_v10' AS reporting_version" in sql
 
 
 def test_asn_mart_display_fields_never_null():
@@ -170,13 +170,13 @@ def test_trends_non_escalated_stress_excludes_escalated_cells():
 
 st_testing = pytest.importorskip("streamlit.testing.v1")
 import services.marts  # noqa: E402
+from services.bq import DataUnavailable  # noqa: E402
 
 SNAPSHOT = pd.Timestamp("2026-12-20 00:00:00", tz="UTC")
 
 
 def _asn_rows():
     base = {
-        "network_class": "OTHER",
         "dominant_protocol": "tls",
         "kenya_blocking_signal_rate_per_1000": 2.0,
         "data_reliability_score": 0.5,
@@ -193,7 +193,9 @@ def _asn_rows():
         "worst_week_start_date": pd.Timestamp("2024-11-16"),
         "worst_week_requests": 40,
         "worst_week_failed_not_counted": 2,
-        "reporting_version": "asn_behavior_profile_mart_v9",
+        "country_blocking_signals_dnscheck": 8,
+        "country_blocking_signals_non_tcp": 10,
+        "reporting_version": "asn_behavior_profile_mart_v10",
         "intelligence_version": "protocol_relationships_v3",
         "snapshot_at": SNAPSHOT,
     }
@@ -201,11 +203,13 @@ def _asn_rows():
         {**base, "asn": "64500", "display_asn": "AS64500",
          "blocking_signal_rate_per_1000": 12.0, "rate_vs_kenya": 6.0,
          "observations_non_tcp": 5000, "blocking_signals_non_tcp": 60,
+         "blocking_signals_dnscheck": 20, "blocking_signals_app_tests": 40,
          "observed_days_non_tcp": 90, "evidence_sufficient": True,
          "score_band": "HIGH"},
         {**base, "asn": "64501", "display_asn": "AS64501",
          "blocking_signal_rate_per_1000": None, "rate_vs_kenya": None,
          "observations_non_tcp": 0, "blocking_signals_non_tcp": 0,
+         "blocking_signals_dnscheck": 0, "blocking_signals_app_tests": 0,
          "observed_days_non_tcp": 0, "evidence_sufficient": False,
          "score_band": "INSUFFICIENT_EVIDENCE"},
     ]
@@ -228,8 +232,8 @@ def test_service_accepts_null_rate_without_observations():
 def test_service_rejects_null_rate_with_observations():
     rows = _asn_rows()
     rows[1]["observations_non_tcp"] = 10
-    out = _call_service(pd.DataFrame(rows))
-    assert out.empty
+    with pytest.raises(DataUnavailable):
+        _call_service(pd.DataFrame(rows))
 
 
 def test_asn_page_renders_rate_and_no_coupling_section():
@@ -259,4 +263,6 @@ def test_asn_page_renders_rate_and_no_coupling_section():
         "5× the Kenya rate or more",
         "Not enough tests to say",
     ]
-    assert list(table["rate_vs_kenya"]) == ["6.0× Kenya rate", "N/A"]
+    assert list(table["rate_vs_kenya"]) == [
+        "6.0× Kenya rate", "Not enough tests to say",
+    ]

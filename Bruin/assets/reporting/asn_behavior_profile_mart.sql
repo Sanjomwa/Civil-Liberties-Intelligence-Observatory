@@ -45,6 +45,12 @@ description: |
   whole country, and the network's worst week for one app. The rate, its
   bands and every v8 column are unchanged.
 
+  v10 (TD-192, 2026-12-31): splits blocking_signals_non_tcp into the
+  signals from OONI's test of DNS resolvers (dnscheck, the only test in the
+  test family 'dns') and those from all other families, and adds the
+  country's dnscheck signals and all its non-TCP signals. The rate, its
+  bands and every v9 column are unchanged.
+
 depends:
   - marts.fact_ooni_censorship_signals
   - features.protocol_daily_signals
@@ -118,6 +124,12 @@ columns:
   - name: blocking_signals_non_tcp
     type: integer
     description: Sum of blocking_signal_events over the ASN's non-TCP rows. 0 when the ASN has no non-TCP rows.
+  - name: blocking_signals_dnscheck
+    type: integer
+    description: The part of blocking_signals_non_tcp from rows with test_family 'dns', that is OONI's dnscheck, a test of DNS resolvers and not of an app. 0 when there are none.
+  - name: blocking_signals_app_tests
+    type: integer
+    description: The rest of blocking_signals_non_tcp, from every other test family (the app tests). blocking_signals_dnscheck plus this column is blocking_signals_non_tcp. 0 when there are none.
   - name: observed_days_non_tcp
     type: integer
     description: Distinct measurement dates with a non-TCP row whose observation_count is above 0. 0 when there are none.
@@ -127,6 +139,16 @@ columns:
   - name: kenya_blocking_signal_rate_per_1000
     type: float
     description: The same rate over every non-TCP row for the configured country, all ASNs together. The same value on every row.
+    checks:
+      - name: not_null
+  - name: country_blocking_signals_dnscheck
+    type: integer
+    description: Blocking signals from dnscheck (test_family 'dns') over every non-TCP row for the configured country, all ASNs together. The same value on every row.
+    checks:
+      - name: not_null
+  - name: country_blocking_signals_non_tcp
+    type: integer
+    description: Blocking signals over every non-TCP row for the configured country, all ASNs and test families together; the numerator of kenya_blocking_signal_rate_per_1000. The same value on every row.
     checks:
       - name: not_null
   - name: rate_vs_kenya
@@ -237,7 +259,7 @@ columns:
     description: Of worst_week_requests, those that failed and were not counted as blocking signals. NULL when no week qualifies.
   - name: reporting_version
     type: string
-    description: Version label of this mart's logic, 'asn_behavior_profile_mart_v9'.
+    description: Version label of this mart's logic, 'asn_behavior_profile_mart_v10'.
   - name: snapshot_at
     type: timestamp
     description: Time this table was built (UTC).
@@ -270,6 +292,15 @@ custom_checks:
             AND worst_week_requests IS NOT NULL
             AND worst_week_failed_not_counted IS NOT NULL)
         )
+      )
+      FROM `{{ var.project_id }}.reporting.asn_behavior_profile_mart`
+    value: 0
+  - name: blocking_signal_parts_add_up
+    description: TD-192. On every row the dnscheck signals and the app-test signals add up to blocking_signals_non_tcp. Must stay 0.
+    query: |
+      SELECT COUNTIF(
+        (blocking_signals_dnscheck + blocking_signals_app_tests)
+          IS DISTINCT FROM blocking_signals_non_tcp
       )
       FROM `{{ var.project_id }}.reporting.asn_behavior_profile_mart`
     value: 0
@@ -326,6 +357,15 @@ asn_rate_evidence AS (
         SUM(blocking_signal_events)
             AS blocking_signals_non_tcp,
 
+        -- TD-192 (v10): dnscheck is the only test in the family 'dns'
+        -- (features.protocol_daily_signals); the other branch takes every
+        -- other row, so the two always add up to the line above.
+        SUM(IF(test_family = 'dns', blocking_signal_events, 0))
+            AS blocking_signals_dnscheck,
+
+        SUM(IF(test_family = 'dns', 0, blocking_signal_events))
+            AS blocking_signals_app_tests,
+
         COUNT(DISTINCT IF(observation_count > 0, measurement_date, NULL))
             AS observed_days_non_tcp
 
@@ -345,7 +385,14 @@ country_rate AS (
         1000 * SAFE_DIVIDE(
             SUM(blocking_signal_events),
             SUM(observation_count)
-        ) AS kenya_blocking_signal_rate_per_1000
+        ) AS kenya_blocking_signal_rate_per_1000,
+
+        -- TD-192 (v10).
+        SUM(IF(test_family = 'dns', blocking_signal_events, 0))
+            AS country_blocking_signals_dnscheck,
+
+        SUM(blocking_signal_events)
+            AS country_blocking_signals_non_tcp
 
     FROM `{{ var.project_id }}.features.protocol_daily_signals`
 
@@ -680,6 +727,12 @@ rated AS (
         COALESCE(e.blocking_signals_non_tcp, 0)
             AS blocking_signals_non_tcp,
 
+        COALESCE(e.blocking_signals_dnscheck, 0)
+            AS blocking_signals_dnscheck,
+
+        COALESCE(e.blocking_signals_app_tests, 0)
+            AS blocking_signals_app_tests,
+
         COALESCE(e.observed_days_non_tcp, 0)
             AS observed_days_non_tcp,
 
@@ -689,7 +742,11 @@ rated AS (
             e.observations_non_tcp
         ) AS blocking_signal_rate_per_1000,
 
-        c.kenya_blocking_signal_rate_per_1000
+        c.kenya_blocking_signal_rate_per_1000,
+
+        c.country_blocking_signals_dnscheck,
+
+        c.country_blocking_signals_non_tcp
 
     FROM scaled_features s
 
@@ -856,7 +913,7 @@ final_scores AS (
 SELECT
     fs.*,
 
-    'asn_behavior_profile_mart_v9'
+    'asn_behavior_profile_mart_v10'
         AS reporting_version,
 
     CURRENT_TIMESTAMP()

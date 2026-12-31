@@ -1,25 +1,13 @@
 import streamlit as st
 
+from components.status import render_data_unavailable, render_no_data
+from components.trust import attribution_footer
 from core.config import COUNTRY
-from core.filters import render_sidebar
+from core.filters import range_is_valid, render_sidebar
 from core.state import init_state
 from core.theme import inject_css
+from services.bq import DataUnavailable
 from services.marts import get_protocol_regimes
-
-
-def _safe_count(records) -> int:
-    try:
-        return len(records)
-    except TypeError:
-        return 0
-
-
-def _is_empty(records) -> bool:
-    if records is None:
-        return True
-    if hasattr(records, "empty"):
-        return bool(records.empty)
-    return _safe_count(records) == 0
 
 
 inject_css()
@@ -52,31 +40,32 @@ st.divider()
 # SYSTEM STATUS
 # ============================================================
 
-try:
-    protocols = get_protocol_regimes(st.session_state.start_date, st.session_state.end_date)
-except Exception:
-    protocols = []
+_snapshot = None
 
-if _is_empty(protocols):
-    st.warning(
-        "Dashboard summary data is currently unavailable. This page remains "
-        "available while deployment credentials, BigQuery permissions, or "
-        "reporting mart availability are checked."
-    )
-
-_protocol_days_help = None
-if not _is_empty(protocols) and {"date_key", "protocol"} <= set(protocols.columns):
-    _protocol_days_help = (
-        "One per date and protocol: "
-        f"{protocols['date_key'].nunique()} days × "
-        f"{protocols['protocol'].nunique()} protocols in the selected range."
-    )
-
-st.metric(
-    "Protocol-days covered",
-    _safe_count(protocols),
-    help=_protocol_days_help,
-)
+if range_is_valid():
+    try:
+        protocols = get_protocol_regimes(
+            st.session_state.start_date, st.session_state.end_date
+        )
+    except DataUnavailable:
+        # No figure: a 0 here would say that nothing is covered.
+        render_data_unavailable()
+    else:
+        if protocols.empty:
+            render_no_data()
+        else:
+            _snapshot = protocols["snapshot_at"].max()
+            st.metric(
+                "Protocol-days in range",
+                len(protocols),
+                help=(
+                    "One per date and protocol: "
+                    f"{protocols['date_key'].nunique()} days × "
+                    f"{protocols['protocol'].nunique()} protocols in the "
+                    "selected range. TCP is included, although blocking can't "
+                    "be recognised there."
+                ),
+            )
 
 st.divider()
 
@@ -95,9 +84,9 @@ experimental. The data is historical: OONI measurements run to June 2025.
 Kenya is the current pilot country — the methodology is designed to
 generalize; so far it has been applied only to Kenya.
 
-Each page names its data sources. Several measures are experimental and
-are labelled as such on the page. Where evidence is sparse or a statistical
-window is unreliable, the platform says so rather than manufacturing false
+Each page names its data sources. Scores, states and ranges are experimental
+and haven't been validated. Methodology lists them. Where evidence is sparse
+or a statistical window is unreliable, the platform says so rather than manufacturing false
 precision.
 """
 )
@@ -186,11 +175,8 @@ st.divider()
 st.subheader("Before you rely on a finding")
 
 st.warning(
-    """
-    **Data coverage is bounded.** OONI-driven daily marts are currently
-    bounded to June 2023 – June 2025, pending a data-spine widening. This
-    is a real, disclosed limitation — see the Methodology page for detail.
-    """
+    f"**The data is historical.** It covers OONI measurements in {COUNTRY} "
+    "from 1 June 2023 to 30 June 2025. Nothing newer is loaded."
 )
 
 st.info(
@@ -201,3 +187,5 @@ st.info(
     section before using any finding commercially.
     """
 )
+
+attribution_footer(["OONI"], _snapshot)

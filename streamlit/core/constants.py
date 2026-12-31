@@ -15,6 +15,8 @@ Single source of truth for:
 - Page registry
 """
 
+from datetime import date
+
 from core.config import COUNTRY, DATASETS, DEFAULT_END, DEFAULT_START, ISO2, PROJECT_ID
 
 
@@ -52,6 +54,11 @@ MARTS = f"{PROJECT_ID}.{DATASETS['marts']}"
 FEATURES = f"{PROJECT_ID}.{DATASETS['features']}"
 DEFAULT_START = DEFAULT_START
 DEFAULT_END = DEFAULT_END
+
+# The first and last day with OONI measurements. Not the default range above,
+# which an environment variable can change.
+OONI_FIRST_DAY = date(2023, 6, 1)
+OONI_LAST_DAY = date(2025, 6, 30)
 
 
 # ============================================================

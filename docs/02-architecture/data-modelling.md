@@ -156,6 +156,8 @@ erDiagram
         FLOAT64 blocking_signal_rate_per_1000
         STRING score_band
         STRING dominant_protocol
+        INT64 blocking_signals_dnscheck "v10, TD-192: the DNS resolver test's part of the signals"
+        INT64 blocking_signals_app_tests "v10, TD-192: the rest"
         INT64 app_requests "v9, TD-190: shown beside the rate, not part of it"
         INT64 app_requests_failed_not_counted
         STRING worst_week_app

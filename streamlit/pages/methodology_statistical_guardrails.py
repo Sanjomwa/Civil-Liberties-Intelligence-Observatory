@@ -148,7 +148,7 @@ are the block itself.
 
 Nationally, a protocol-level shift needs two or more networks escalated on the same day in the same test family. The stress score measures rises only: a fall below baseline scores 0. A first rise from a flat history scores a fixed 100 and an isolated signal a fixed 40, because their z-scores are scaled by the floor and are not comparable.
 
-For app tests, Telegram, WhatsApp and Signal are combined into one messaging series per protocol and network. A block on one app is therefore diluted by the other apps' measurements at that layer, strongly where the app is a small share: Telegram is about 3% of messaging DNS observations and about 19% of TLS. The weekly series on Weekly Signal by App and the app-block detector are computed per app and are not diluted this way.
+For app tests, Telegram, WhatsApp and Signal are combined into one messaging series per protocol and network. A block on one app is therefore diluted by the other apps' measurements at that layer, strongly where the app is a small share: Telegram is about 3% of messaging DNS observations, about 19% of TLS and about 73% of HTTP. The weekly series on Weekly Signal by App and the app-block detector are computed per app and are not diluted this way.
 
 On the Network Measurement Profiles page, each network's figure is its blocking-signal rate: blocking signals per 1,000 observations from probes on that network, excluding TCP, pooled across protocols and test families. The page compares it with the same rate for all of Kenya and shows the ratio as a range: 5 times or more, 2 to 5 times, 1 to 2 times, or below it. A network with fewer than 30 observed days or 1,000 observations is labelled "Not enough tests to say". The ranges were fixed before the rates were computed. They describe measurements, not what any network operator did. Failed requests that aren't counted as blocking signals add nothing to the rate. They are shown beside it, with the worst week for a single app, because a network can have few blocking signals and still have had weeks in which most requests to one app failed.
 """)
@@ -165,11 +165,11 @@ st.subheader("How the confidence badge is decided")
 st.markdown("""
 The HIGH / MEDIUM / LOW badge says how well the measurements support the day's state label, including NORMAL_RANGE. It is not the probability that blocking happened.
 
-For one network on one day: HIGH when the sample-quality score is at least 0.80 and the 30-day baseline has at least 21 days of data; MEDIUM when the sample-quality score is at least 0.50 and the baseline has at least 14 days; otherwise LOW. The sample-quality score is a 0–1 mix of the day's measurement count against a target of 30 (half the weight), its observation count against a target of 100 (30%) and the share of results that were not unknown (20%). A network-day is always LOW when the sample is small, the baseline window is sparse or flat, too many results are unknown, or the signal rests on fewer than 3 blocking signals. A first rise from a flat history is MEDIUM. TCP has no badge.
+For one network on one day: HIGH when the sample-quality score is at least 0.80 and the 30-day baseline has at least 21 days of data; MEDIUM when the sample-quality score is at least 0.50 and the baseline has at least 14 days; otherwise LOW. The sample-quality score is a 0–1 mix of the day's measurement count against a target of 30 (half the weight), its observation count against a target of 100 (30%) and the share of results that were not unknown (20%). A network-day is always LOW when the sample is small, the baseline has too few days, too many results are unknown, or the signal is an isolated one of fewer than 3 blocking signals. A quiet day after a completely flat history isn't lowered for that. A first rise from a flat history is MEDIUM. TCP has no confidence level; its badge reads NOT_APPLICABLE.
 
 For the national day on Protocol Intelligence: on a protocol-level shift or single-network day, the badge comes from the escalated networks only: HIGH if at least half of their observations are in HIGH-rated rows, MEDIUM if HIGH and MEDIUM rows together reach half, otherwise LOW. An insufficient-data day is always LOW. On other days it comes from the test family that set the state: HIGH if at least 30% of that family's observations are in HIGH-rated rows, MEDIUM if HIGH and MEDIUM rows together reach 15%, otherwise LOW.
 
-A separate 0–1 score, regime_confidence, appears in some charts. It mixes effect size and sample quality and can disagree with the badge; the badge is the figure to cite.
+A separate 0–1 score, regime_confidence, is charted on Protocol Intelligence as the evidence score. It mixes effect size and sample quality and can disagree with the badge; the badge is the figure to cite.
 """)
 
 st.divider()
@@ -185,7 +185,7 @@ with st.expander("Formulas, thresholds and sources"):
     st.markdown("""
 Each definition below gives the formula, the thresholds with their units, and the source file in the public repository. Values are those of the pipeline as published; if they change, this section and 'Corrections and rule changes' are updated together.
 
-Line numbers refer to commit 6c0bb3f of the public repository; the SQL files they cite are unchanged at e368436, except asn_behavior_profile_mart.sql, whose line numbers refer to its version 9 (24 December 2026).
+Line numbers refer to commit 6c0bb3f of the public repository; the SQL files they cite are unchanged at e368436, except asn_behavior_profile_mart.sql, whose line numbers refer to its version 9 at commit 1070b11.
 
 **Signal rate** (one network, one protocol, one test family, one day)
 
@@ -446,7 +446,7 @@ st.markdown("""
 - **TLS handshake fix (TD-72; decision log, 1 August 2026).** CLIO's TLS results were compared with OONI's raw measurements through OONI's public API. Result: 100 of 100 sampled reclassified observations matched OONI's raw handshake data; of the 361 TLS observations then classified BLOCKED, 281 agreed with OONI's anomaly flag, and OONI's scoring gave the other 80 zero accuracy. In November 2026 CLIO adopted OONI's current zero-accuracy rules (ADR-0017), which now exclude 90 of the 361.
 - **OONI agreement check (ADR-0013, TD-100).** Compares CLIO's per-measurement verdicts for Signal, WhatsApp, Telegram and Psiphon with OONI's published classification, fetched from OONI's public API: a fixed panel of 144 measurements plus a rotating sample. It runs only when started by hand; it has no schedule. OONI's classification shares CLIO's vantage point, so a disagreement is a prompt to investigate, not proof that CLIO is wrong. Its first audits led to fixes for WhatsApp (TD-105) and found Telegram in agreement on 47 of 47 matched measurements (TD-101).
 - **Zero-accuracy rules (ADR-0017).** CLIO's rules for setting aside unreliable measurements are taken from OONI's current scoring code, pinned to a commit. OONI's stored per-measurement scores are used as a check; the known disagreement (three Signal measurements with no stored score) is recorded.
-- **Documented differences from OONI's scorer.** Psiphon (TD-125): CLIO records a failed bootstrap as FAILED where OONI's scorer reports an anomaly, 863 measurements; kept by decision. Telegram (TD-185; decision log, 16 December 2026): CLIO flags a measurement only when every endpoint failed; OONI's rule flags 419 more of 50,905 scored measurements, all partial failures, and none the other way.
+- **Documented differences from OONI's scorer.** Psiphon (TD-125): CLIO records a failed bootstrap as FAILED where OONI's scorer reports an anomaly, 863 measurements; kept by decision. Telegram (TD-185): CLIO flags a test when Telegram's website failed, or when all connections or all web requests to its servers failed. OONI's rule also flags tests in which only some servers failed. It flags 2,768 of 50,905 scored tests; CLIO flags 2,349. The 419 extra ones are all partial failures, and there are none the other way.
 
 **Not independently validated**
 
@@ -473,6 +473,7 @@ st.subheader("Corrections and rule changes")
 st.markdown("""
 Newest first. Each entry names the public record that describes it in full.
 
+- **2026-12-31 — Descriptions corrected after an audit of these pages (TD-192).** The pages said that CLIO flags a Telegram test only when every endpoint failed. The website alone is enough, and was the reason for most flags. They gave the difference from OONI as 0.8%, which is the share of all tests; OONI flags 17.8% more tests than CLIO. The per-app panel showed whole months under the dates chosen. The network page didn't say that some rates come mostly from a DNS resolver test. No measurement or classification changed.
 - **2026-12-31 — Signal version 0.2.2 left out by date only (TD-102, ADR-0017).** CLIO used to leave out every failed test of this version, so a real failure could not show in it. Now it leaves out only tests that started after 6 November 2023, 16:00 UTC, when Signal was shutting down an old server; OONI's own rules still apply. Five more tests are counted as ANOMALOUS (362 → 367), and Signal's line changes in four weeks between June and September 2023.
 - **2026-12-24 — Failed requests shown on the network page (TD-190).** The page now shows failed requests that aren't counted as blocking signals. The labels High, Above average, Moderate and Low were replaced by the ratio itself. The rates have not changed.
 - **2026-12-20 — Network figure replaced (TD-189, ADR-0020).** Network Measurement Profiles now show each network's blocking signals per 1,000 observations compared with the same rate for all of Kenya, replacing a priority score that grew with measurement volume, used a hard-coded per-network prior and was scaled to one network. The old scores and bands are not comparable with the new ones.
@@ -523,8 +524,7 @@ seed), not sourced from a real Lumen export.
 2026-07-05. The composite was built mainly from ACLED conflict data,
 which was withdrawn in November 2026; no live page shows it, and it is
 no longer used for findings. `legal_pressure_score` and
-`legal_pressure_is_synthetic` remain in the underlying tables, kept for
-a future real Lumen-equivalent, but affect no figure on any page.
+`legal_pressure_is_synthetic` have been removed from the tables.
 
 A real, per-row `is_synthetic` flag is still carried from the staging
 layer through every downstream table. Lumen will be reconsidered for
@@ -546,9 +546,13 @@ OONI's own Signal-test author confirmed independently: "the DNS
 results with IP 127.0.0.1 are to be considered normal."
 
 **Fixed and verified against live data:** the June 25, 2024 same-day
-count is now correctly 0. The regex-bogon signal traces 100% to
-`uptime.signal.org` across the full 761-day ingestion history
-(49,883 rows), and the retraction holds across the entire Finance
+count is now correctly 0. Of 50,236 DNS answers with a private or
+reserved address recorded in the whole data, 49,883 (99.3%) came from
+`uptime.signal.org`. The other 353 (340 in WhatsApp tests, 13 in
+Telegram tests) came from other hosts and still count as blocking
+signals. In another 9,046 lookups, all in dnscheck, the probe reported
+such an address as an error and recorded no answer; these count as
+blocking signals too. The retraction holds across the entire Finance
 Bill 2024 window, not just June 25.
 """)
 
@@ -578,9 +582,9 @@ A November 2026 re-check (ADR-0017) found that these 80 observations had been ex
 st.info("""
 **Psiphon verdicts differ from OONI's by design.** CLIO records a failed Psiphon bootstrap as FAILED (the tool couldn't connect), not as an anomaly. OONI's own scoring counts these as anomalies, so CLIO's Psiphon anomaly rate is lower than OONI's (zero in this data) by design.
 
-**Telegram verdicts differ from OONI's on partial failures.** CLIO flags a Telegram measurement only when the probe reports that every endpoint failed. OONI's scoring also flags partial failures, so it counts 419 more measurements (0.8%) as anomalous in this data, mostly in May and June 2024.
+**Telegram verdicts differ from OONI's on partial failures.** Telegram (TD-185): CLIO flags a test when Telegram's website failed, or when all connections or all web requests to its servers failed. OONI's rule also flags tests in which only some servers failed. It flags 2,768 of 50,905 scored tests; CLIO flags 2,349. The 419 extra ones are all partial failures, and there are none the other way.
 
-**HTTP connection resets.** A connection reset on a plain `http://` request counts as a blocking signal, as TCP and TLS resets do. A reset on an `https://` request is normally counted once, at the TLS layer; a small number in this data (about 21) show no TLS reset and are not counted as blocking.
+**HTTP connection resets.** A connection reset on a plain `http://` request counts as a blocking signal, as TCP and TLS resets do. A reset on an `https://` request is normally counted once, at the TLS layer; a small number in this data (17, leaving out tests that OONI's zero-accuracy rules set aside) show no TLS reset and are not counted as blocking.
 """)
 
 st.warning("""
@@ -618,9 +622,10 @@ This observability framework was designed to prioritize:
 • transparent inference logic
 • reproducible measurement-derived indicators
 
-Every score, count and classification is computed at render time from the
-pipeline's transformations; some states carry fixed scores by design (a
-first rise from a flat history: 100; an isolated signal: 40). Scope and
+Every score, count and classification comes from the pipeline's tables. The
+tables are rebuilt by hand, and each page that reads them shows when. Some
+states carry fixed scores by design (a first rise from a flat history: 100;
+an isolated signal: 40). Scope and
 grain disclosures accompany each page's own data and are maintained as the
 pipeline evolves.
 """)

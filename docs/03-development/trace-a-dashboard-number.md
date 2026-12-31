@@ -8,7 +8,7 @@ You need read access to the project's BigQuery tables. Price each query with a d
 |---|---|---|
 | 1. The figure | The page | Note the page, the network, the figure and the snapshot date |
 | 2. The query | `streamlit/services/marts.py`, `get_asn_behavior()` | It reads `reporting.asn_behavior_profile_mart` |
-| 3. The formula | `Bruin/assets/reporting/asn_behavior_profile_mart.sql`, CTEs `asn_rate_evidence` and `country_rate` | 1,000 × blocking signals ÷ observations, TCP left out. Recompute it from `features.protocol_daily_signals` for that network. The page doesn't show the number of observations; the mart has it, as `observations_non_tcp` |
+| 3. The formula | `Bruin/assets/reporting/asn_behavior_profile_mart.sql`, CTEs `asn_rate_evidence` and `country_rate` | 1,000 × blocking signals ÷ observations, TCP left out. Recompute it from `features.protocol_daily_signals` for that network. The page shows both numbers below the rate. The mart has them as `observations_non_tcp` and `blocking_signals_non_tcp`, and splits the signals into `blocking_signals_dnscheck` and `blocking_signals_app_tests` |
 | 4. The rows | `marts.fact_ooni_censorship_signals` | Take the rows for the same network, dates and protocols |
 | 5. The classification | `int.ooni_experiment_results` | See how each row was judged: `result_state`, `blocking_detail`, `is_blocking_signal`, `exclusion_reason` |
 | 6. The test | `stg.ooni_measurements`, joined on `measurement_id` | Get `report_id`, which the tables above don't have. They hold `input` under the name `target` |

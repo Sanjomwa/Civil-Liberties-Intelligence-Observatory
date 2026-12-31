@@ -3,6 +3,9 @@
 import pandas as pd
 import streamlit as st
 
+from core.constants import OONI_LAST_DAY
+from core.periods import long_date
+
 
 def render_trust_strip(
     reporting_version=None,
@@ -90,14 +93,20 @@ def _format_access_date(value):
     return ts.strftime("%Y-%m-%d")
 
 
-def csv_with_attribution(df, title, snapshot_at=None, range_text=None) -> bytes:
-    """CSV bytes with '#'-prefixed attribution lines first (read with pandas.read_csv(..., comment='#'))."""
+def csv_with_attribution(
+    df, title, snapshot_at=None, range_text=None, notes=()
+) -> bytes:
+    """CSV bytes with '#'-prefixed attribution lines first (read with pandas.read_csv(..., comment='#')).
+
+    `notes` are warnings that must travel with the file; they follow the title.
+    """
 
     snapshot = _format_access_date(snapshot_at) if snapshot_at is not None else None
     downloaded = pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d")
 
     header = [
         f"# {title}",
+        *[f"# {note}" for note in notes],
         "# Source: OONI (Open Observatory of Network Interference), ooni.org, "
         "licensed CC BY-NC-SA 4.0 "
         "(https://creativecommons.org/licenses/by-nc-sa/4.0/). "
@@ -114,13 +123,15 @@ def csv_with_attribution(df, title, snapshot_at=None, range_text=None) -> bytes:
     return ("\n".join(header) + "\n" + body).encode("utf-8")
 
 
-def csv_download_button(df, title, slug, key, snapshot_at=None, range_text=None):
+def csv_download_button(
+    df, title, slug, key, snapshot_at=None, range_text=None, notes=()
+):
     """Download button wrapping csv_with_attribution; `key` must be unique per button."""
 
     st.download_button(
         label="Download CSV",
         data=csv_with_attribution(
-            df, title, snapshot_at=snapshot_at, range_text=range_text
+            df, title, snapshot_at=snapshot_at, range_text=range_text, notes=notes
         ),
         file_name=f"clio_{slug}_{pd.Timestamp.now(tz='UTC'):%Y%m%d}.csv",
         mime="text/csv",
@@ -128,7 +139,7 @@ def csv_download_button(df, title, slug, key, snapshot_at=None, range_text=None)
     )
 
 
-def attribution_footer(sources, snapshot_at=None):
+def attribution_footer(sources, *snapshots):
     """
     TD-63 / ADR-0007: renders source attribution for OONI-derived data
     shown on this page, satisfying OONI's CC BY-NC-SA 4.0 Section 3(a)
@@ -139,9 +150,9 @@ def attribution_footer(sources, snapshot_at=None):
     `sources` is a list that may contain "OONI"; any other
     value is ignored (e.g. Google Transparency Report attribution is a
     separate, not-yet-resolved question -- TD-64 -- and deliberately not
-    claimed here). `snapshot_at` should be the same per-page freshness
-    value already passed to render_trust_strip, so the access date is
-    real, not invented.
+    claimed here). `snapshots` are the build times of the tables the page
+    reads, one for each table, so the dates are real, not invented. A page
+    that reads no table, or couldn't, passes none.
     """
 
     known = [s for s in sources if s in ATTRIBUTION_SOURCES]
@@ -170,10 +181,12 @@ def attribution_footer(sources, snapshot_at=None):
 
     segments = ["<b>Data attribution:</b> " + " · ".join(parts)]
 
-    access_date = _format_access_date(snapshot_at)
+    built = sorted({_format_access_date(value) for value in snapshots} - {None})
+    data_end = f"Measurements end on {long_date(OONI_LAST_DAY)}."
 
-    if access_date:
-        segments.append(f"Data refreshed: {access_date}")
+    segments.append(
+        f"Tables built: {' and '.join(built)}. {data_end}" if built else data_end
+    )
 
     segments.append(
         "CLIO aggregates and classifies this data into attributed, "

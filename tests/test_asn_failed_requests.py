@@ -1,10 +1,11 @@
 """TD-190 (2026-12-24): failed app requests on the network page.
 
-Static checks of the mart's SQL text (v9) and offline checks of the service
+Static checks of the mart's SQL text (v10) and offline checks of the service
 and the Network Measurement Profiles page. No BigQuery: stub frames only.
 """
 import re
 import sqlite3
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -36,15 +37,19 @@ BOX_TEXT = (
     "counts a blocking signal only when a test shows a recognised sign, such "
     "as a forged DNS answer or a cut connection. Other failed requests, "
     "mostly timeouts, are not counted, because an outage, a fault at the "
-    "service and a block can all look like that. They are shown separately "
-    "below."
+    "service and a block can all look like that. Below you find only the "
+    "failed web requests of the Telegram, WhatsApp and Signal tests. Failed "
+    "name lookups, connections and TLS handshakes aren't shown on this page."
 )
 
 CAPTION_TEXT = (
     "Web requests made by the Telegram, WhatsApp and Signal tests. CLIO "
     "doesn't count these failures as blocking signals and doesn't say what "
     "caused them. The worst week is chosen from weeks, starting on Saturday, "
-    "with at least 20 tests of that app."
+    "with at least 20 tests of that app. The worst week is the one with the "
+    "highest share of failures that weren't counted as blocking signals. "
+    "Counted signals play no part in the choice. About 1% of these failures "
+    "were probably counted once already, at the TLS layer."
 )
 
 
@@ -176,7 +181,7 @@ def test_header_columns_check_and_version():
         assert len(match.group(1)) <= 900, column
     assert "name: app_request_figures_consistent" in header
     assert "app_requests_failed_not_counted > app_requests" in header
-    assert "'asn_behavior_profile_mart_v9' AS reporting_version" in _body()
+    assert "'asn_behavior_profile_mart_v10' AS reporting_version" in _body()
 
 
 # --------------------------------------------------------------------------
@@ -186,6 +191,7 @@ def test_header_columns_check_and_version():
 st_testing = pytest.importorskip("streamlit.testing.v1")
 import components.trust  # noqa: E402
 import services.marts  # noqa: E402
+from services.bq import DataUnavailable  # noqa: E402
 
 SNAPSHOT = pd.Timestamp("2026-12-24 00:00:00", tz="UTC")
 
@@ -194,13 +200,16 @@ def _row(asn, **values):
     row = {
         "asn": asn,
         "display_asn": f"AS{asn}",
-        "network_class": "OTHER",
         "dominant_protocol": "tls",
         "blocking_signal_rate_per_1000": 1.0,
         "kenya_blocking_signal_rate_per_1000": 2.0,
         "rate_vs_kenya": 0.5,
         "observations_non_tcp": 5000,
         "blocking_signals_non_tcp": 5,
+        "blocking_signals_dnscheck": 2,
+        "blocking_signals_app_tests": 3,
+        "country_blocking_signals_dnscheck": 9046,
+        "country_blocking_signals_non_tcp": 11406,
         "observed_days_non_tcp": 90,
         "evidence_sufficient": True,
         "score_band": "LOW",
@@ -218,7 +227,7 @@ def _row(asn, **values):
         "latest_protocol": "tls",
         "latest_intelligence_state": "NO_ACTIVE_ESCALATION",
         "latest_confidence_level": "LOW",
-        "reporting_version": "asn_behavior_profile_mart_v9",
+        "reporting_version": "asn_behavior_profile_mart_v10",
         "intelligence_version": "protocol_relationships_v3",
         "snapshot_at": SNAPSHOT,
     }
@@ -288,8 +297,8 @@ def test_service_selects_and_accepts_the_new_columns():
 
 @pytest.mark.parametrize("column", NEW_COLUMNS)
 def test_service_requires_each_new_column(column):
-    out, _ = _call_service(_frame().drop(columns=column))
-    assert out.empty
+    with pytest.raises(DataUnavailable):
+        _call_service(_frame().drop(columns=column))
 
 
 @pytest.mark.parametrize("column", [
@@ -298,7 +307,6 @@ def test_service_requires_each_new_column(column):
     "country_app_requests_failed_share",
     # Required before TD-190 too.
     "display_asn",
-    "network_class",
     "score_band",
     "kenya_blocking_signal_rate_per_1000",
 ])
@@ -306,8 +314,8 @@ def test_service_rejects_null_in_non_nullable_column(column):
     frame = _frame()
     frame[column] = frame[column].astype("object")
     frame.loc[0, column] = None
-    out, _ = _call_service(frame)
-    assert out.empty
+    with pytest.raises(DataUnavailable):
+        _call_service(frame)
 
 
 def _run_page():
@@ -455,8 +463,19 @@ def test_all_five_labels_and_table_columns():
         "Telegram, week of 16 November 2024: 2,357 of 3,633 requests failed "
         "and weren't counted (65%)",
     ]
-    # The CSV download is given the same frame as the table.
-    pd.testing.assert_frame_equal(csv_frames[0], table, check_dtype=False)
+    # The CSV download is the table, without the padding that the table needs
+    # for sorting, plus what each rate rests on (TD-192).
+    extra = [
+        "observations_non_tcp", "blocking_signals_non_tcp",
+        "observed_days_non_tcp",
+    ]
+    unpadded = table.copy()
+    for column in ("blocking_signal_rate_per_1000", "rate_vs_kenya"):
+        unpadded[column] = unpadded[column].str.strip()
+    pd.testing.assert_frame_equal(
+        csv_frames[0].drop(columns=extra), unpadded, check_dtype=False
+    )
+    assert list(csv_frames[0]["observations_non_tcp"]) == [5000] * 5
     source = ASN_PAGE.read_text()
     assert '"failed_requests_not_counted": "Failed requests not counted"' in source
     # Wide enough for the longest text; "large" cut off "weren't counted".
@@ -471,7 +490,7 @@ def test_box_follows_the_warning_and_caption_is_present():
     assert warnings[1] == BOX_TEXT
     captions = [c.value for c in at.caption]
     assert CAPTION_TEXT in captions
-    bullets = re.findall(r"^• (.*)$", "\n".join(captions), flags=re.M)
+    bullets = re.findall(r"^- (.*)$", "\n".join(captions), flags=re.M)
     assert bullets[0].startswith("blocking signals per 1,000 observations")
     assert bullets[1] == (
         "how many requests failed without being counted as blocking signals, "
@@ -527,23 +546,31 @@ def test_methodology_text():
         "Line numbers refer to commit 6c0bb3f of the public repository; the "
         "SQL files they cite are unchanged at e368436, except "
         "asn_behavior_profile_mart.sql, whose line numbers refer to its "
-        "version 9 (24 December 2026)."
+        "version 9 at commit 1070b11."
     ) in text
 
 
 def test_methodology_line_citations_point_at_the_mart():
-    lines = ASN_MART_SQL.read_text().split("\n")
-
-    def block(first, last):
-        return "\n".join(lines[first - 1:last])
-
+    # The page cites version 9 at commit 1070b11, not the file as it is now.
     text = METHODOLOGY.read_text()
     cited = text[text.index("**Network blocking-signal rate and ranges**"):]
     cited = cited[:cited.index("**Onsets early in the data.**")]
     ranges = [
         (int(a), int(b)) for a, b in re.findall(r":(\d+)-(\d+)`", cited)
     ]
-    assert len(ranges) == 4
+    assert ranges == [(281, 301), (341, 354), (686, 690), (703, 738)]
+
+    cited_file = subprocess.run(
+        ["git", "show", f"1070b11:{ASN_MART_SQL.relative_to(REPO_ROOT)}"],
+        cwd=REPO_ROOT, capture_output=True, text=True,
+    )
+    if cited_file.returncode != 0:
+        pytest.skip("commit 1070b11 is not in this clone (shallow, as in CI)")
+    lines = cited_file.stdout.split("\n")
+
+    def block(first, last):
+        return "\n".join(lines[first - 1:last])
+
     constants, country, network, band = (block(*r) for r in ranges)
     assert constants.startswith("WITH rate_band_thresholds AS (")
     assert "1000 AS min_observations_non_tcp" in constants

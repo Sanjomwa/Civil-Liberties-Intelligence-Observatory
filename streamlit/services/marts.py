@@ -2,11 +2,22 @@
 
 from __future__ import annotations
 
+import logging
+
 import streamlit as st
 
 from core.constants import FEATURES, MARTS, REPORTING
-from core.contracts import guard_dataframe_schema
-from services.bq import run_query
+from core.contracts import MartContractError, guard_dataframe_schema
+from core.periods import months_touching, weeks_touching
+from services.bq import DataUnavailable, run_query
+
+log = logging.getLogger(__name__)
+
+
+def _broken_contract(message):
+    """Name the problem in the log; the page shows its one general message."""
+    log.error("Broken data contract: %s", message)
+    return DataUnavailable(message)
 
 
 def _validate_mart_response(
@@ -16,13 +27,16 @@ def _validate_mart_response(
     non_nullable=None,
     title="mart query",
 ):
-    return guard_dataframe_schema(
-        df,
-        required_columns=required_columns,
-        dtype_hints=dtype_hints,
-        non_nullable=non_nullable,
-        title=title,
-    )
+    try:
+        return guard_dataframe_schema(
+            df,
+            required_columns=required_columns,
+            dtype_hints=dtype_hints,
+            non_nullable=non_nullable,
+            title=title,
+        )
+    except MartContractError as error:
+        raise _broken_contract(error) from error
 
 
 @st.cache_data(ttl=3600)
@@ -32,11 +46,17 @@ def get_ooni_weekly_signals(start_date, end_date):
     series -- anomalous_* (from int.ooni_measurement_verdicts) and blocked_*
     (from int.ooni_experiment_results) -- selected and returned side by side,
     never merged into one score, per ADR-0011's explicit non-merge rule.
+    Returns every whole week that the range touches (TD-192).
     """
+    first_week, last_day = weeks_touching(start_date, end_date)
     sql = f"""
         SELECT
             week_start_date,
             test_name,
+            anomalous_count,
+            anomalous_total_scored,
+            blocked_count,
+            blocked_total_observations,
             anomalous_rate,
             anomalous_zscore_12w,
             anomalous_sparse_baseline_flag,
@@ -48,8 +68,8 @@ def get_ooni_weekly_signals(start_date, end_date):
             feature_version,
             computed_at
         FROM `{FEATURES}.ooni_weekly_signals`
-        WHERE week_start_date BETWEEN DATE('{start_date}')
-        AND DATE('{end_date}')
+        WHERE week_start_date BETWEEN DATE('{first_week}')
+        AND DATE('{last_day}')
         ORDER BY week_start_date, test_name
     """
 
@@ -59,6 +79,10 @@ def get_ooni_weekly_signals(start_date, end_date):
         required_columns=[
             "week_start_date",
             "test_name",
+            "anomalous_count",
+            "anomalous_total_scored",
+            "blocked_count",
+            "blocked_total_observations",
             "anomalous_rate",
             "anomalous_zscore_12w",
             "anomalous_sparse_baseline_flag",
@@ -73,6 +97,11 @@ def get_ooni_weekly_signals(start_date, end_date):
         dtype_hints={
             "week_start_date": "datetime",
             "test_name": "string",
+            # NULL, like the rates, when a week is missing from one series.
+            "anomalous_count": "numeric",
+            "anomalous_total_scored": "numeric",
+            "blocked_count": "numeric",
+            "blocked_total_observations": "numeric",
             "anomalous_rate": "numeric",
             "anomalous_zscore_12w": "numeric",
             "anomalous_sparse_baseline_flag": "any",
@@ -198,13 +227,16 @@ def get_asn_behavior():
         SELECT
             CAST(asn AS STRING) AS asn,
             display_asn,
-            network_class,
             dominant_protocol,
             blocking_signal_rate_per_1000,
             kenya_blocking_signal_rate_per_1000,
             rate_vs_kenya,
             observations_non_tcp,
             blocking_signals_non_tcp,
+            blocking_signals_dnscheck,
+            blocking_signals_app_tests,
+            country_blocking_signals_dnscheck,
+            country_blocking_signals_non_tcp,
             observed_days_non_tcp,
             evidence_sufficient,
             score_band,
@@ -235,13 +267,16 @@ def get_asn_behavior():
         required_columns=[
             "asn",
             "display_asn",
-            "network_class",
             "dominant_protocol",
             "blocking_signal_rate_per_1000",
             "kenya_blocking_signal_rate_per_1000",
             "rate_vs_kenya",
             "observations_non_tcp",
             "blocking_signals_non_tcp",
+            "blocking_signals_dnscheck",
+            "blocking_signals_app_tests",
+            "country_blocking_signals_dnscheck",
+            "country_blocking_signals_non_tcp",
             "observed_days_non_tcp",
             "evidence_sufficient",
             "score_band",
@@ -266,13 +301,17 @@ def get_asn_behavior():
         dtype_hints={
             "asn": "string",
             "display_asn": "string",
-            "network_class": "string",
             "dominant_protocol": "string",
             "blocking_signal_rate_per_1000": "numeric",
             "kenya_blocking_signal_rate_per_1000": "numeric",
             "rate_vs_kenya": "numeric",
             "observations_non_tcp": "numeric",
             "blocking_signals_non_tcp": "numeric",
+            # TD-192: dnscheck plus app tests is blocking_signals_non_tcp.
+            "blocking_signals_dnscheck": "numeric",
+            "blocking_signals_app_tests": "numeric",
+            "country_blocking_signals_dnscheck": "numeric",
+            "country_blocking_signals_non_tcp": "numeric",
             "observed_days_non_tcp": "numeric",
             "evidence_sufficient": "any",
             "score_band": "string",
@@ -299,9 +338,15 @@ def get_asn_behavior():
         non_nullable=[
             "asn",
             "display_asn",
-            "network_class",
             "score_band",
             "kenya_blocking_signal_rate_per_1000",
+            "observations_non_tcp",
+            "blocking_signals_non_tcp",
+            "blocking_signals_dnscheck",
+            "blocking_signals_app_tests",
+            "observed_days_non_tcp",
+            "country_blocking_signals_dnscheck",
+            "country_blocking_signals_non_tcp",
             "app_requests",
             "app_requests_failed_not_counted",
             "country_app_requests_failed_share",
@@ -318,11 +363,10 @@ def get_asn_behavior():
             validated["observations_non_tcp"] != 0
         )
         if bad_rate.any():
-            st.warning(
+            raise _broken_contract(
                 "get_asn_behavior contains null blocking_signal_rate_per_1000 "
                 f"on {int(bad_rate.sum())} rows with non-TCP observations"
             )
-            return validated.iloc[0:0]
 
     return validated
 
@@ -334,7 +378,9 @@ def get_protocol_blocking_summary(start_date, end_date):
     alongside protocol layer, at monthly grain. Has no reporting_version /
     intelligence_version (it's a marts.facts table, not a reporting mart) --
     callers should pass its own extracted_at to render_trust_strip instead.
+    Returns every whole month that the range touches (TD-192).
     """
+    first_month, last_day = months_touching(start_date, end_date)
     sql = f"""
         SELECT
             month_date,
@@ -353,8 +399,8 @@ def get_protocol_blocking_summary(start_date, end_date):
             protocol_interference_intensity,
             extracted_at
         FROM `{MARTS}.fact_protocol_blocking_summary`
-        WHERE month_date BETWEEN DATE('{start_date}')
-        AND DATE('{end_date}')
+        WHERE month_date BETWEEN DATE('{first_month}')
+        AND DATE('{last_day}')
         ORDER BY month_date, test_name, protocol
     """
 

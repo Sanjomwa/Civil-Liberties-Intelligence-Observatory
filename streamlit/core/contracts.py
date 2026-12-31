@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Any, Callable
-
 import pandas as pd
 from pandas.api.types import (
     is_datetime64_any_dtype,
@@ -132,28 +130,16 @@ def guard_dataframe_schema(
     dtype_hints: dict[str, str] | None = None,
     non_nullable: list[str] | None = None,
     title: str = "mart query",
-    warn_fn: Callable[[str], Any] | None = None,
 ) -> pd.DataFrame:
-    if warn_fn is None:
-        try:
-            import streamlit as st
-
-            warn_fn = st.warning
-        except Exception:  # pragma: no cover
-            warn_fn = print
-
+    """The normalized frame; raises MartContractError when it breaks its contract."""
     normalized = normalize_dataframe_for_contract(df, dtype_hints)
 
-    try:
-        validate_dataframe_schema(
-            normalized,
-            required_columns=required_columns,
-            dtype_hints=dtype_hints,
-            non_nullable=non_nullable,
-            title=title,
-        )
-    except MartContractError as error:
-        warn_fn(str(error))
-        return pd.DataFrame()
+    validate_dataframe_schema(
+        normalized,
+        required_columns=required_columns,
+        dtype_hints=dtype_hints,
+        non_nullable=non_nullable,
+        title=title,
+    )
 
     return normalized

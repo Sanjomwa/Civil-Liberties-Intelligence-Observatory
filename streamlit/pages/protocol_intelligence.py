@@ -5,16 +5,24 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from components.status import render_state_badge, render_confidence_badge
+from components.charts import percent_axis
+from components.status import (
+    render_confidence_badge,
+    render_data_unavailable,
+    render_no_data,
+    render_state_badge,
+)
 from components.trust import (
     attribution_footer,
     csv_download_button,
     render_trust_strip,
 )
 from core.config import COUNTRY
-from core.filters import render_sidebar
+from core.filters import date_box, range_is_valid, render_sidebar
+from core.periods import covers_note, month_end
 from core.state import init_state
 from core.theme import apply_layout, protocol_color, confidence_color, inject_css
+from services.bq import DataUnavailable
 from services.marts import get_protocol_regimes, get_protocol_blocking_summary
 
 
@@ -76,6 +84,18 @@ STRESS_SCALE_NOTE = (
     "flat history scores a fixed 100 and an isolated signal a fixed 40."
 )
 
+DAY_VIEW_LIMITS = (
+    "**Read this before you quote a day.** The result covers blocking signals "
+    "only, compared with the same networks' 30 days before. Two things can "
+    "hide a real problem. Timeouts aren't blocking signals, however many "
+    "there are. And an event that lasts for days raises its own comparison "
+    "level, so later days can read as normal. On 22 November 2024, HTTP reads "
+    "NORMAL_RANGE while 487 of 845 Telegram web requests failed. The "
+    "confidence badge is about the amount of data. It doesn't say how sure we "
+    "are that nothing was blocked. Check the app's own chart on Weekly Signal "
+    "by App."
+)
+
 
 def _peak_stress(frame: pd.DataFrame):
     """(value, date, protocol, state) of the highest non-NULL stress in frame.
@@ -96,6 +116,22 @@ def _peak_stress(frame: pd.DataFrame):
     )
 
 
+def _peak_note(frame: pd.DataFrame):
+    """What to say below a peak, or None when no day has a score."""
+    value, day, name, state = _peak_stress(frame)
+    if value is None:
+        return None
+    if value == 0:
+        return "No rise above the usual level in this range."
+    days = int((frame["protocol_stress_score"] == value).sum())
+    if days > 1:
+        return (
+            f"Peak stress {value:.2f}, reached on {days} protocol-days. The "
+            f"first: {name} on {day:%d %b %Y}."
+        )
+    return f"Peak stress: {name} on {day:%d %b %Y} ({state})."
+
+
 def _range_text(frame: pd.DataFrame) -> str:
     first = pd.Timestamp(frame["date_key"].min())
     last = pd.Timestamp(frame["date_key"].max())
@@ -108,6 +144,9 @@ def _protocol_ranking(frame: pd.DataFrame) -> pd.DataFrame:
     for name, part in frame.groupby("protocol"):
         _value, peak_date, _p, _s = _peak_stress(part)
         peak = part["protocol_stress_score"].max()
+        if peak == 0:
+            # Nothing rose, so no day is the day of the peak.
+            peak_date = None
         shift = int(part["protocol_state"].isin(ESCALATED_PROTOCOL_STATES).sum())
         single = int((part["protocol_state"] == "SINGLE_NETWORK_ANOMALY").sum())
         rows.append({
@@ -132,33 +171,38 @@ init_state()
 render_sidebar()
 
 
-df = get_protocol_regimes(
-    st.session_state.start_date,
-    st.session_state.end_date,
+# The title comes before the query, so that a page without data has a name.
+st.title("🔗 Protocol Intelligence")
+
+st.markdown(
+    f"How OONI's tests in {COUNTRY} behaved at each layer of a connection "
+    "(DNS, TCP, TLS, HTTP), from June 2023 to June 2025. On a **shift day**, "
+    "two or more networks rose above their usual level. On a **single-network "
+    "day**, only one did: the signals were recorded there, but they say "
+    "nothing about the rest of the country. The states, the stress score and "
+    "their limits are experimental and haven't been validated."
 )
 
+if not range_is_valid():
+    st.stop()
+
+try:
+    df = get_protocol_regimes(
+        st.session_state.start_date,
+        st.session_state.end_date,
+    )
+except DataUnavailable:
+    render_data_unavailable()
+    st.stop()
+
 if df.empty:
-    st.warning("No protocol regime data available.")
+    render_no_data()
     st.stop()
 
 df = _ensure_protocol_intelligence_columns(df)
 latest_date = df["date_key"].max()
 latest_all_protocols = df[df["date_key"] == latest_date]
 
-
-st.title("🔗 Protocol Intelligence")
-
-st.caption(
-    f"Regime state, stress and statistical confidence by protocol for OONI "
-    f"measurements in {COUNTRY} (data currently covers June 2023 – June "
-    f"2025). A protocol-level shift needs two or more networks escalated on "
-    f"the same day. When only one network is escalated, the day is shown as "
-    f"a single-network anomaly: real at that network, but not evidence of a "
-    f"protocol-wide change. Consolidates the former Protocol Regime Monitor "
-    f"and Protocol Stress Intelligence Observatory pages (TD-16) — both read "
-    f"the same underlying mart; this page removes the duplication rather than "
-    f"just relocating it."
-)
 
 def _version_or_none(value):
     # feature_version and intelligence_version are nullable in the mart
@@ -185,35 +229,25 @@ st.caption(
     f"data). Counts are protocol-days: one per date and protocol."
 )
 
-peak_value, peak_date, peak_protocol, peak_state = _peak_stress(df)
+_shift_rows = df[df["protocol_state"].isin(ESCALATED_PROTOCOL_STATES)]
+_single_rows = df[df["protocol_state"] == "SINGLE_NETWORK_ANOMALY"]
 
 # 2 × 2 so labels do not truncate (as TD-167)
-_kpi_row1 = st.columns(2)
-_kpi_row2 = st.columns(2)
-k1, k2 = _kpi_row1
-k3, k4 = _kpi_row2
-k1.metric("Protocols monitored in range", f"{df['protocol'].nunique()}")
+k1, k2 = st.columns(2)
+k1.metric("Shift days (one per date and protocol)", f"{len(_shift_rows)}")
 k2.metric(
-    "Protocol-level shift days in range",
-    f"{df['protocol_state'].isin(ESCALATED_PROTOCOL_STATES).sum()}",
-    help=(
-        "Days in the selected range when two or more networks were "
-        "escalated on the same protocol."
-    ),
+    "Single-network days (one per date and protocol)", f"{len(_single_rows)}"
 )
-k3.metric(
-    "Single-network days in range",
-    f"{(df['protocol_state'] == 'SINGLE_NETWORK_ANOMALY').sum()}",
-    help=(
-        "Days when exactly one network was escalated: real at that network, "
-        "but not evidence of a protocol-wide change."
-    ),
+st.caption(
+    f"They fall on {_shift_rows['date_key'].nunique()} and "
+    f"{_single_rows['date_key'].nunique()} different dates."
 )
-k4.metric("Peak stress in range", _format_number(peak_value))
-if peak_value is not None:
-    st.caption(
-        f"Peak stress: {peak_protocol} on {peak_date:%d %b %Y} ({peak_state})."
-    )
+k3, k4 = st.columns(2)
+k3.metric("Protocols monitored in range", f"{df['protocol'].nunique()}")
+k4.metric("Peak stress in range", _format_number(_peak_stress(df)[0]))
+_range_peak_note = _peak_note(df)
+if _range_peak_note:
+    k4.caption(_range_peak_note)
 st.caption(STRESS_SCALE_NOTE)
 
 _SNAPSHOT_AT = latest_all_protocols.iloc[0]["snapshot_at"]
@@ -262,13 +296,16 @@ protocol_df = df[df["protocol"] == protocol].sort_values("date_key")
 st.markdown("**Selected range**")
 
 p_value, p_date, _p_protocol, p_state = _peak_stress(protocol_df)
+_protocol_peak_note = _peak_note(protocol_df)
 r1, r2 = st.columns(2)
 r1.metric("Peak stress in range", _format_number(p_value))
+if _protocol_peak_note:
+    r1.caption(_protocol_peak_note)
 r2.metric(
-    "Peak stress date",
-    "—" if p_date is None else f"{p_date:%d %b %Y}",
+    "Peak stress date (the first, if several)",
+    f"{p_date:%d %b %Y}" if p_value else "—",
 )
-if p_date is not None:
+if p_value:
     r2.caption(f"State that day: {p_state}")
 
 state_counts_range = protocol_df["protocol_state"].value_counts()
@@ -313,12 +350,10 @@ last_day = _dates.max()
 _chosen = st.session_state.get("inspect_day")
 if not isinstance(_chosen, date) or not (first_day <= _chosen <= last_day):
     st.session_state["inspect_day"] = last_day
-inspect_day = st.date_input(
-    "Day to inspect",
-    min_value=first_day,
-    max_value=last_day,
-    key="inspect_day",
+date_box(
+    "Day to inspect", "inspect_day", min_value=first_day, max_value=last_day
 )
+inspect_day = st.session_state["inspect_day"]
 day_text = f"{inspect_day:%d %b %Y}"
 
 day_df = df[_dates == inspect_day]
@@ -328,23 +363,25 @@ if day_match.empty:
     st.info(f"No data for {protocol} on {day_text}.")
 else:
     day_row = day_match.iloc[0]
-    c1, c2, c3 = st.columns(3)
-    c1.metric(
-        f"Stress on {day_text}",
-        _format_number(day_row["protocol_stress_score"]),
-    )
-    with c2:
+    # TD-192: the result and its limits side by side, so that one is not
+    # read, or captured, without the other.
+    day_result, day_limits = st.columns([2, 3])
+    with day_result:
+        st.metric(
+            f"Stress on {day_text}",
+            _format_number(day_row["protocol_stress_score"]),
+        )
         render_state_badge(
             f"State on {day_text}",
             day_row["protocol_state"],
             protocol_color(day_row["protocol_state"]),
         )
-    with c3:
         render_confidence_badge(
             f"Confidence on {day_text}",
             day_row["confidence_level"],
             confidence_color(day_row["confidence_level"]),
         )
+    day_limits.warning(DAY_VIEW_LIMITS)
 
 st.caption(f"All protocols on {day_text}")
 _day_table = day_df[[
@@ -380,10 +417,10 @@ st.caption(
     "volume, never pooled across families."
 )
 st.caption(
-    "Messaging states combine Telegram, WhatsApp and Signal. A block on one "
-    "app can leave the state NORMAL_RANGE here (Telegram is about 3% of "
-    "messaging DNS observations). Check the app's own weekly series on "
-    "Weekly Signal by App."
+    "Messaging combines Telegram, WhatsApp and Signal, so trouble with one app "
+    "can disappear among the others. How much depends on the layer: Telegram "
+    "makes up about 3% of the messaging checks at DNS, 19% at TLS and 73% at "
+    "HTTP."
 )
 
 st.divider()
@@ -396,14 +433,13 @@ tab_regime, tab_reliability = st.tabs([
 with tab_regime:
     st.subheader("Protocol Stress Heatmap")
 
-    st.markdown("""
-    This heatmap shows protocol-level measurement anomalies over time across
-    every monitored protocol at once. Higher intensity means OONI tests on
-    that protocol rose further above their own historical baseline; a fall
-    below baseline scores 0. Bright regions indicate elevated statistical anomaly for
-    that specific protocol -- this does not measure coordination or
-    synchronization across protocols.
-    """)
+    st.markdown(
+        "Each row is a protocol, each column a day. Brighter means that "
+        "blocking signals rose further above that protocol's usual level. A "
+        "fall scores 0. TCP isn't shown, because blocking can't be recognised "
+        "there. An empty day had too little data. The map doesn't show whether "
+        "protocols moved together."
+    )
 
     heat = df.pivot_table(
         index="protocol",
@@ -422,11 +458,6 @@ with tab_regime:
 
     st.subheader(f"{protocol} Regime Evolution")
 
-    st.markdown(
-        f"Detailed regime evolution for **{protocol}**: stress score, anomaly "
-        "behavior, and confidence-adjusted reliability."
-    )
-
     if protocol == "tcp":
         # TD-188/189: TCP has no stress score and its anomaly score is 0 by
         # construction, so a line at 0 would read as "no change measured".
@@ -436,6 +467,10 @@ with tab_regime:
             "anomaly score is 0 by construction."
         )
     else:
+        st.markdown(
+            f"Daily stress and anomaly scores for **{protocol}**, then the "
+            "evidence score."
+        )
         # TD-189: stress is 0–100; the anomaly score is an unbounded |z|, so
         # each gets its own y-axis.
         fig_detail = go.Figure()
@@ -477,10 +512,10 @@ with tab_regime:
             name=state,
             showlegend=True,
         ))
-    apply_layout(fig_conf, f"{protocol} Statistical Confidence")
+    apply_layout(fig_conf, f"{protocol}: evidence score (not the confidence badge)")
     fig_conf.update_layout(
         xaxis_title="Date",
-        yaxis_title="Confidence",
+        yaxis_title="Evidence score",
         yaxis=dict(range=[0, 1]),
         # One state per date, so the traces never share an x value; overlay
         # keeps each bar full width.
@@ -488,6 +523,10 @@ with tab_regime:
         legend_title_text="State",
     )
     st.plotly_chart(fig_conf, use_container_width=True)
+    st.caption(
+        "This score mixes the size of a change with the amount of data, so it "
+        "is low on quiet days even when the badge says HIGH. Cite the badge."
+    )
 
     st.divider()
 
@@ -519,7 +558,8 @@ with tab_regime:
         "protocol_level_shift_days count days when two or more networks "
         "were escalated on the protocol; single_network_days count days "
         "when exactly one was. peak_stress is the highest daily stress in "
-        "the range (0–100, rises above baseline only). days_in_range is the "
+        "the range (0–100, rises above baseline only) and peak_stress_date the "
+        "first day it was reached. days_in_range is the "
         "number of dates with data for the protocol."
     )
 
@@ -569,6 +609,11 @@ with tab_reliability:
 
     fig_states = px.bar(
         state_counts, x="protocol_state", y="count", color="protocol_state",
+        # TD-192: the same colours as the badges.
+        color_discrete_map={
+            state: protocol_color(state)
+            for state in state_counts["protocol_state"]
+        },
     )
     apply_layout(fig_states, f"{protocol} Observed State Distribution")
     st.plotly_chart(fig_states, use_container_width=True)
@@ -601,26 +646,36 @@ with tab_reliability:
 
     st.subheader("Per-App, Per-Protocol-Layer Blocking Breakdown")
 
-    st.markdown(
-        """
-        Full-resolution breakdown by individual app (`test_name`) and protocol
-        layer, at monthly grain -- the one place in the pipeline where per-app
-        attribution (Telegram vs. WhatsApp vs. Signal vs. Psiphon) survives
-        without being collapsed into a coarser family label.
-        """
-    )
+    st.markdown("Blocking signals by app and layer, counted by whole calendar month.")
 
-    blocking_df = get_protocol_blocking_summary(
-        st.session_state.start_date,
-        st.session_state.end_date,
-    )
+    _per_app_snapshot = None
+    try:
+        blocking_df = get_protocol_blocking_summary(
+            st.session_state.start_date,
+            st.session_state.end_date,
+        )
+    except DataUnavailable:
+        render_data_unavailable()
+        blocking_df = None
 
-    if blocking_df.empty:
-        st.warning("No per-app protocol blocking data available.")
-    else:
+    if blocking_df is not None and blocking_df.empty:
+        render_no_data()
+    elif blocking_df is not None:
+        _per_app_snapshot = blocking_df["extracted_at"].max()
+        _panel_first = pd.Timestamp(blocking_df["month_date"].min()).date()
+        _panel_last = month_end(blocking_df["month_date"].max())
+        _covers = covers_note(
+            "This panel",
+            _panel_first,
+            _panel_last,
+            st.session_state.start_date,
+            st.session_state.end_date,
+        )
+        if _covers:
+            st.warning(f"{_covers} Its table is kept by month.")
         render_trust_strip(
-            snapshot_at=blocking_df["extracted_at"].max(),
-            max_date=blocking_df["month_date"].max(),
+            snapshot_at=_per_app_snapshot,
+            max_date=_panel_last,
         )
         st.caption(
             "This chart reads a pipeline fact table "
@@ -663,8 +718,8 @@ with tab_reliability:
                 barmode="group",
             )
             fig_apps.update_yaxes(
-                title_text="Share of experiment results flagged",
-                tickformat=".1%",
+                title_text="Share of single checks flagged",
+                **percent_axis(),
             )
         else:
             fig_apps = px.bar(
@@ -676,33 +731,24 @@ with tab_reliability:
             )
         apply_layout(fig_apps, "Blocking Signals by App and Protocol Layer")
         st.plotly_chart(fig_apps, use_container_width=True)
-        st.caption(
-            "Rate = blocking signals ÷ experiment results for that app and "
-            "protocol layer over the range. Counts depend on how many tests "
-            "were run; the rate does not."
-        )
-        _per_app_info = (
-            "Counts observations flagged as blocking signals (not just raw "
-            "observations) per app and per protocol layer -- DNS, TCP, TLS, "
-            "HTTP. These are OONI vantage-point signals: observed as "
-            "unreachable from a Kenyan probe, not a confirmed claim about "
-            "where in the network path the interference occurs (TD-95). "
-        )
+        # The approved text describes the count view; in the rate view a bar
+        # is a share, and more tests don't make it taller.
         if per_app_measure == "Blocking-signal rate":
-            _per_app_info += (
-                "These are totals over the selected range, not monthly "
-                "values. The data-through date shows the first day of the "
-                "last month included."
+            st.info(
+                "A bar shows the share of single checks flagged as blocking "
+                "signals, not of tests. They show what a probe in Kenya saw, "
+                "not where the interference happened or who caused it. A rate "
+                "from few checks can jump. The table gives the number of "
+                "checks."
             )
         else:
-            _per_app_info += (
-                "These are totals over the selected range, not monthly "
-                "values, and counts, not rates: a taller bar can simply "
-                "mean more measurements. The data-through date shows the "
-                "first day of the last month included (2025-06-01 for June "
-                "2025)."
+            st.info(
+                "A bar counts single checks flagged as blocking signals, not "
+                "tests. They show what a probe in Kenya saw, not where the "
+                "interference happened or who caused it. A taller bar can "
+                "simply mean more tests, and a rate from few checks can jump. "
+                "The table gives the number of checks."
             )
-        st.info(_per_app_info)
 
         _per_app_table = app_protocol_summary[[
             "test_name",
@@ -725,10 +771,10 @@ with tab_reliability:
             title="CLIO per-app, per-protocol-layer blocking breakdown",
             slug="per_app_breakdown",
             key="csv_per_app",
-            snapshot_at=blocking_df["extracted_at"].max(),
-            range_text=_RANGE_TEXT,
+            snapshot_at=_per_app_snapshot,
+            range_text=f"{_panel_first:%d %b %Y} – {_panel_last:%d %b %Y}",
         )
 
 st.divider()
 
-attribution_footer(["OONI"], snapshot_at=latest_all_protocols.iloc[0]["snapshot_at"])
+attribution_footer(["OONI"], _SNAPSHOT_AT, _per_app_snapshot)
