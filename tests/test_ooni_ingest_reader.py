@@ -13,6 +13,7 @@ import json
 import os
 import subprocess
 import sys
+import types
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pyarrow as pa
@@ -436,7 +437,14 @@ def test_row_groups_hold_at_most_2000_rows_in_snappy(case):
 
 # --- workers and the asset ---------------------------------------------------
 
-def test_one_worker_and_two_give_the_same_rows(case, tmp_path, monkeypatch):
+@pytest.fixture
+def plain_main(monkeypatch):
+    """A worker process runs the parent's __main__ file again when it starts. The
+    dashboard tests leave a Streamlit page there, which then crashes the worker."""
+    monkeypatch.setitem(sys.modules, "__main__", types.ModuleType("__main__"))
+
+
+def test_one_worker_and_two_give_the_same_rows(case, tmp_path, monkeypatch, plain_main):
     for n in range(7):
         case.put(rf"0{n}\KE\signal\f{n}.jsonl.gz",
                  packed(*(record(10 * n + i) for i in range(n + 1)), "null"))
@@ -461,7 +469,7 @@ def test_one_worker_and_two_give_the_same_rows(case, tmp_path, monkeypatch):
     assert one == two
 
 
-def test_bad_file_in_a_worker_process_is_reported_too(case):
+def test_bad_file_in_a_worker_process_is_reported_too(case, plain_main):
     case.put(GOOD, packed(record()))
     case.put(BAD, b"not gzip")
     case.put_old_output()
