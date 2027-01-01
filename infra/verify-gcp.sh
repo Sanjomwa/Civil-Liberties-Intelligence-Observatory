@@ -13,7 +13,16 @@ echo "→ GCS Bucket"
 gsutil ls -b gs://$BUCKET && echo "   ✅ Bucket exists" || echo "   ❌ Missing"
 
 echo "→ BigQuery Datasets"
-bq ls --project_id=$PROJECT_ID | grep -E "$PROD_DS|$STAGING_DS" && echo "   ✅ Both datasets exist" || echo "   ❌ One or both missing"
+missing=0
+for ds in "$PROD_DS" "$STAGING_DS"; do
+    if out=$(bq show --dataset "$PROJECT_ID:$ds" 2>&1); then
+        echo "   ✅ $ds exists"
+    else
+        echo "   ❌ $ds missing or not readable: $out"
+        missing=1
+    fi
+done
 
 echo ""
 echo "If you see ✅ above, your infrastructure is ready!"
+exit $missing

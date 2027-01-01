@@ -434,7 +434,7 @@ gcloud auth application-default login
 gcloud config set project encoded-joy-485413-k5
 ```
 
-CI signs in with Workload Identity Federation and uses no key file. The hosted dashboard uses a read-only service-account key, kept in Streamlit's secrets and never in this repository. The one-time setup script `infra/setup-gcp.sh` also creates a key file; CI and local work don't need it.
+CI signs in with Workload Identity Federation and uses no key file. The hosted dashboard uses a read-only service-account key, kept in Streamlit's secrets and never in this repository. The one-time setup script `infra/setup-gcp.sh` creates no key file.
 
 ### 6. Install Bruin
 

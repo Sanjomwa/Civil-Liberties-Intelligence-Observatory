@@ -152,6 +152,7 @@ from pathlib import Path
 
 import requests
 import yaml
+from google.api_core.exceptions import NotFound
 from google.cloud import bigquery
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s",
@@ -1039,11 +1040,23 @@ def check_panel(panel: dict, panel_results: list, verdict_table_modified: str | 
 # audit table (deliberately outside the Bruin DAG -- see module docstring)
 # --------------------------------------------------------------------------
 
+def ensure_audit_dataset(client: bigquery.Client, project_id: str) -> None:
+    """Create the audit dataset only when it isn't there. CREATE SCHEMA IF NOT
+    EXISTS asks for the right to create datasets in the whole project, even
+    when the dataset exists, so look first. Only NotFound leads to a create;
+    any other error goes up to the caller."""
+    dataset_id = f"{project_id}.{AUDIT_DATASET}"
+    try:
+        client.get_dataset(dataset_id)
+    except NotFound:
+        client.query(
+            f"CREATE SCHEMA IF NOT EXISTS `{dataset_id}` "
+            f"OPTIONS(location='{BQ_LOCATION}')"
+        ).result()
+
+
 def ensure_audit_table(client: bigquery.Client, project_id: str) -> None:
-    client.query(
-        f"CREATE SCHEMA IF NOT EXISTS `{project_id}.{AUDIT_DATASET}` "
-        f"OPTIONS(location='{BQ_LOCATION}')"
-    ).result()
+    ensure_audit_dataset(client, project_id)
     client.query(f"""
         CREATE TABLE IF NOT EXISTS `{project_id}.{AUDIT_TABLE}` (
           run_id STRING,
@@ -1091,10 +1104,7 @@ def ensure_findings_table(client: bigquery.Client, project_id: str) -> None:
     above. Same DAG-exclusion reasoning as audit.ooni_agreement_runs -- no
     Bruin asset declares this table, so it can never trip the ADR-0005
     staleness check or appear in `bruin validate`'s scope."""
-    client.query(
-        f"CREATE SCHEMA IF NOT EXISTS `{project_id}.{AUDIT_DATASET}` "
-        f"OPTIONS(location='{BQ_LOCATION}')"
-    ).result()
+    ensure_audit_dataset(client, project_id)
     client.query(f"""
         CREATE TABLE IF NOT EXISTS `{project_id}.{AUDIT_FINDINGS_TABLE}` (
           run_id STRING,

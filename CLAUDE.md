@@ -59,7 +59,7 @@ If something isn't mentioned here, search the decision log before assuming it wa
 - **The staleness check compares timestamps, not contents.** A green run doesn't show that the numbers are right.
 - **OONI verdict layer:** if a rebuild touches an asset in `OONI_VERDICT_LAYER_ASSETS` (defined in `safe_materialize.py`), also run the agreement check, `Bruin/scripts/agreement_check/ooni_agreement_check.py` (ADR-0013). Its schedule stays off by decision.
 - **No quoted country codes in SQL.** Use `{{ var.iso2 }}` and `{{ var.country }}`.
-- **Authentication uses no key files, with two exceptions:** the hosted dashboard's read-only key, kept in Streamlit's secrets (TD-37), and the key that the one-time setup script `infra/setup-gcp.sh` creates. CI uses Workload Identity Federation; a Codespace uses `gcloud auth login` and `gcloud auth application-default login`. `.env` is gitignored and has to be recreated on a fresh clone, with `GOOGLE_CLOUD_PROJECT` and `GCP_PROJECT_ID`.
+- **Authentication uses no key files, with one exception:** the hosted dashboard's read-only key, kept in Streamlit's secrets (TD-37). CI uses Workload Identity Federation; a Codespace uses `gcloud auth login` and `gcloud auth application-default login`. `.env` is gitignored and has to be recreated on a fresh clone, with `GOOGLE_CLOUD_PROJECT` and `GCP_PROJECT_ID`.
 
 ## Tests
 

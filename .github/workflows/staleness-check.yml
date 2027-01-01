@@ -30,14 +30,9 @@ jobs:
     name: Detect undocumented materialization staleness
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - name: Authenticate to Google Cloud (WIF)
-        uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: 'projects/245097041714/locations/global/workloadIdentityPools/clio-dev/providers/github'
-          service_account: 'bruin-ci@encoded-joy-485413-k5.iam.gserviceaccount.com'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: 3.12
       - name: Install Python dependencies
@@ -45,8 +40,22 @@ jobs:
           python -m pip install --upgrade pip
           pip install google-cloud-bigquery==3.41.0
       - name: Install bruin CLI
+        # One fixed release. To move to another, change the version and the
+        # SHA-256 of its Linux archive together.
+        env:
+          BRUIN_VERSION: v0.11.664
+          BRUIN_SHA256: 3be4ea61ae2376267ca000916668b9944054bfe16d64caf7ffe7e4faa1c2e8c6
         run: |
-          curl -LsSf https://getbruin.com/install/cli | sh
+          archive="$RUNNER_TEMP/bruin.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/bruin-data/bruin/releases/download/$BRUIN_VERSION/bruin_Linux_x86_64.tar.gz"
+          echo "$BRUIN_SHA256  $archive" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf "$archive" -C "$HOME/.local/bin" bruin
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Authenticate to Google Cloud (WIF)
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: 'projects/245097041714/locations/global/workloadIdentityPools/clio-dev/providers/github'
+          service_account: 'bruin-ci@encoded-joy-485413-k5.iam.gserviceaccount.com'
       - name: Run staleness check
         run: python Bruin/scripts/staleness_check/check_materialization_staleness.py

@@ -36,7 +36,7 @@ Status: Phase 1 deliverable, CLIO Engineering Reset. These are drawn from patter
 
 ## Infrastructure
 
-- No long-lived downloadable service-account keys for anything beyond initial local setup (TD-13); prefer Workload Identity Federation or short-lived tokens for anything durable.
+- No long-lived downloadable service-account keys, initial local setup included (TD-13, TD-193); prefer Workload Identity Federation or short-lived tokens. The one exception is the hosted dashboard's read-only key (TD-37).
 - IAM grants are scoped to the specific roles a principal needs, not `roles/editor` (TD-14), including for human admin accounts managed through Terraform.
 
 ## What not to do

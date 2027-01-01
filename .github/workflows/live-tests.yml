@@ -37,14 +37,9 @@ jobs:
     name: Live BigQuery tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - name: Authenticate to Google Cloud (WIF)
-        uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: 'projects/245097041714/locations/global/workloadIdentityPools/clio-dev/providers/github'
-          service_account: 'bruin-ci@encoded-joy-485413-k5.iam.gserviceaccount.com'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: 3.12
       - name: Install dependencies
@@ -54,6 +49,11 @@ jobs:
           pip install -r streamlit/requirements.txt
           pip install pytest
           pip install pyyaml==6.0.3
+      - name: Authenticate to Google Cloud (WIF)
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: 'projects/245097041714/locations/global/workloadIdentityPools/clio-dev/providers/github'
+          service_account: 'bruin-ci@encoded-joy-485413-k5.iam.gserviceaccount.com'
       - name: Run live tests
         env:
           RUN_BIGQUERY_TESTS: "1"
@@ -66,7 +66,7 @@ jobs:
           fi
       - name: Upload test report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: live-tests
           path: live-tests.xml

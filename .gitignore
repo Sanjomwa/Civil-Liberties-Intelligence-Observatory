@@ -153,6 +153,12 @@ venv.bak/
 
 # Local secret files
 infra/terraform-key.toml
+# Key files and app secrets, anywhere in the repo. The leading **/ matters: a
+# pattern with a slash inside it otherwise matches at the repo root only.
+*terraform-key*
+*-key.json
+key.json
+**/.streamlit/secrets.toml
 
 # Spyder project settings
 .spyderproject
