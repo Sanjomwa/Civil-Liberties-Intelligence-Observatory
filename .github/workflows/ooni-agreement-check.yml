@@ -62,24 +62,19 @@ jobs:
         id: agreement_check
         env:
           TEST_TYPE: ${{ inputs.test_type }}
+        # The script writes the job summary itself, from the same conditions
+        # as its exit code. Its docstring lists the codes.
         run: |
           set +e
           python Bruin/scripts/agreement_check/ooni_agreement_check.py \
             --test-type "$TEST_TYPE" \
             --mode monitor
           code=$?
-          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          if [ -s "$GITHUB_STEP_SUMMARY" ]; then
+            echo "summary_written=true" >> "$GITHUB_OUTPUT"
+          fi
           exit "$code"
-      - name: Explain the exit code in the job summary
-        if: always()
+      - name: Say so if the check stopped before it wrote a result
+        if: always() && steps.agreement_check.outputs.summary_written != 'true'
         run: |
-          code="${{ steps.agreement_check.outputs.exit_code }}"
-          case "$code" in
-            0) echo "### PASS (exit 0): no new disagreement signatures, panel unchanged." >> "$GITHUB_STEP_SUMMARY" ;;
-            1) echo "### FAIL (exit 1): new, non-allowlisted disagreement signature found." >> "$GITHUB_STEP_SUMMARY" ;;
-            2) echo "### FAIL (exit 2): panel regression -- CLIO's own verdict changed on a panel row." >> "$GITHUB_STEP_SUMMARY" ;;
-            3) echo "### WARN (exit 3): panel external drift -- OONI's real answer changed on a panel row." >> "$GITHUB_STEP_SUMMARY" ;;
-            4) echo "### INCONCLUSIVE (exit 4): fetch error rate exceeded 20%, results not trusted." >> "$GITHUB_STEP_SUMMARY" ;;
-            5) echo "### ERROR (exit 5): operational failure (BigQuery/config/CLI usage)." >> "$GITHUB_STEP_SUMMARY" ;;
-            *) echo "### Unrecognized exit code: $code" >> "$GITHUB_STEP_SUMMARY" ;;
-          esac
+          echo "### NO RESULT: the check stopped before it could write one. See the log of the steps above." >> "$GITHUB_STEP_SUMMARY"

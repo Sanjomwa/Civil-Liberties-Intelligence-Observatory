@@ -22,8 +22,19 @@ This script makes that state visible and CI-enforceable:
 Deliberately-accepted gaps (e.g. the TD-54/TD-49 hold on cascading the
 post-TD-47 dnscheck volume into intelligence.protocol_signal_regimes) live
 in staleness_allowlist.json next to this script, each entry carrying a TD
-reference and a one-line reason. Allowlisted violations are reported but do
-not fail the check; only NEW, undocumented staleness exits non-zero.
+reference, a one-line reason and the last day it holds. Allowlisted
+violations are reported but do not fail the check; only NEW, undocumented
+staleness exits non-zero.
+
+ALLOWLIST ENTRIES (TD-194, 2027-01-02)
+--------------------------------------
+    a stale edge:     {"downstream": "marts.a", "upstream": "int.b",
+                       "td_ref": "TD-0", "reason": "...", "until": "2027-03-31"}
+    a missing table:  {"missing_table": "marts.a",
+                       "td_ref": "TD-0", "reason": "...", "until": "2027-03-31"}
+`until` is the last day (UTC) on which the entry holds. After that day the
+entry excuses nothing and is itself a violation until it is removed or
+renewed.
 
 MECHANISM NOTES (verified 2026-07-05, see ADR-0005)
 ---------------------------------------------------
@@ -54,7 +65,9 @@ MECHANISM NOTES (verified 2026-07-05, see ADR-0005)
   writes and would silently look older than it is; revisit this signal
   before adding one.
 - Only assets with type=bq.sql and materialization.type=table are
-  monitored. Python assets are skipped because their declared names do not
+  monitored. Seeds (type=bq.seed) count as sources (TD-194): a table built
+  before the last load of its seed is stale, and a seed without a table is
+  a missing table. Python assets are skipped because their declared names do not
   reliably map to BigQuery tables (e.g. load.ooni_to_gcs writes to GCS;
   the raw.* assets' declared dataset does not exist -- see TD-42), views
   are skipped because they read live and cannot be data-stale, and
@@ -72,9 +85,14 @@ MECHANISM NOTES (verified 2026-07-05, see ADR-0005)
 EXIT CODES
 ----------
     0  no violations, or every violation is allowlisted
-    1  at least one NEW (non-allowlisted) stale edge
+    1  at least one NEW (non-allowlisted) stale edge, or an allowlist entry
+       past its date
     2  operational error (bruin parse failed/changed shape, BigQuery
-       unreachable, malformed allowlist)
+       unreachable, malformed allowlist), or not a single edge was checked
+    3  a monitored table or a seed doesn't exist, and no allowlist entry
+       names it
+If several apply: 2, then 3, then 1. Each one found is logged.
+safe_materialize.py turns this 3 into its own 6.
 
 USAGE
 -----
@@ -94,7 +112,7 @@ import logging
 import os
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from google.cloud import bigquery
@@ -109,6 +127,7 @@ DEFAULT_ALLOWLIST = SCRIPT_DIR / "staleness_allowlist.json"
 EXIT_OK = 0
 EXIT_NEW_VIOLATIONS = 1
 EXIT_OPERATIONAL = 2
+EXIT_MISSING_TABLE = 3
 
 
 def parse_pipeline(pipeline_dir: Path) -> list[dict]:
@@ -188,22 +207,37 @@ def fetch_build_times(client: bigquery.Client, project_id: str,
     return {f"{r.ds}.{r.table_id}": int(r.creation_time) for r in rows}
 
 
-def load_allowlist(path: Path) -> dict[tuple[str, str], dict]:
-    """Load the allowlist; every entry must carry downstream, upstream, a
-    TD reference, and a reason -- an entry without provenance is malformed."""
+def load_allowlist(path: Path, today: date) -> tuple[
+        dict[tuple[str, str], dict], dict[str, dict], list[dict]]:
+    """Return (stale edges, missing tables, expired entries). The first two
+    hold only entries that are still in force.
+
+    Every entry must carry a TD reference, a reason, a last day, and either
+    downstream and upstream or missing_table -- an entry without provenance
+    is malformed."""
+    edges: dict[tuple[str, str], dict] = {}
+    missing: dict[str, dict] = {}
+    expired: list[dict] = []
     if not path.exists():
         log.warning("allowlist file not found at %s -- treating as empty", path)
-        return {}
+        return edges, missing, expired
     try:
         entries = json.loads(path.read_text())
         assert isinstance(entries, list)
-        allow: dict[tuple[str, str], dict] = {}
         for e in entries:
-            for field in ("downstream", "upstream", "td_ref", "reason"):
-                assert e.get(field), f"allowlist entry missing '{field}': {e}"
-            allow[(e["downstream"], e["upstream"])] = e
-        return allow
-    except (json.JSONDecodeError, AssertionError) as exc:
+            assert isinstance(e, dict), f"allowlist entry isn't an object: {e}"
+            names = ("missing_table",) if "missing_table" in e else ("downstream", "upstream")
+            assert set(e) == {*names, "td_ref", "reason", "until"} and all(e.values()), (
+                f"allowlist entry must have exactly {', '.join(names)}, td_ref, "
+                f"reason and until, none of them empty: {e}")
+            if date.fromisoformat(e["until"]) < today:
+                expired.append(e)
+            elif "missing_table" in e:
+                missing[e["missing_table"]] = e
+            else:
+                edges[(e["downstream"], e["upstream"])] = e
+        return edges, missing, expired
+    except (json.JSONDecodeError, AssertionError, TypeError, ValueError) as exc:
         log.error("malformed allowlist %s: %s", path, exc)
         sys.exit(EXIT_OPERATIONAL)
 
@@ -217,8 +251,10 @@ def evaluate_edges(
     monitored: dict[str, dict],
     build_times: dict[str, int],
     allowlist: dict[tuple[str, str], dict],
+    seeds: frozenset[str] = frozenset(),
 ) -> tuple[int, int, list[str], set[tuple[str, str]]]:
-    """Compare build times across every monitored table-to-table edge.
+    """Compare build times across every edge from a monitored table or a seed
+    to a monitored table.
 
     Returns (checked_edges, skipped_edges, new_violations, allowlisted_hits).
     """
@@ -233,7 +269,8 @@ def evaluate_edges(
                 skipped_edges += 1
                 continue
             up_name = up.get("value")
-            if (up_name not in monitored or name not in build_times
+            if ((up_name not in monitored and up_name not in seeds)
+                    or name not in build_times
                     or up_name not in build_times):
                 skipped_edges += 1
                 continue
@@ -276,28 +313,43 @@ def main() -> int:
 
     assets = parse_pipeline(args.pipeline_dir)
     monitored, skipped = monitored_assets(assets)
-    allowlist = load_allowlist(args.allowlist)
+    seeds = frozenset(a["name"] for a in assets if a["type"] == "bq.seed")
+    allowlist, allowed_missing, expired = load_allowlist(
+        args.allowlist, datetime.now(timezone.utc).date())
 
     log.info(
-        "parsed %d assets: %d monitored (bq.sql table), %d skipped",
-        len(assets), len(monitored), len(skipped),
+        "parsed %d assets: %d monitored (bq.sql table), %d seed(s) as sources, "
+        "%d skipped",
+        len(assets), len(monitored), len(seeds), len(skipped) - len(seeds),
     )
     for name, reason in skipped:
         log.debug("skipped %s (%s)", name, reason)
 
-    datasets = sorted({n.split(".")[0] for n in monitored})
+    datasets = sorted({n.split(".")[0] for n in [*monitored, *seeds]})
     client = bigquery.Client(project=args.project_id)
     build_times = fetch_build_times(client, args.project_id, datasets)
 
-    # A monitored asset whose table does not exist is reported but does not
-    # fail the check (it may be brand-new and legitimately not yet run);
-    # its edges cannot be evaluated either way.
-    missing = sorted(n for n in monitored if n not in build_times)
-    for name in missing:
-        log.warning("monitored asset has no live table: %s", name)
+    # A table that doesn't exist fails the check (TD-194): its edges can't be
+    # evaluated, so a PASS would say nothing about it. An asset that is
+    # legitimately not built yet needs a missing_table allowlist entry.
+    absent = sorted(n for n in [*monitored, *seeds] if n not in build_times)
+    missing = [n for n in absent if n not in allowed_missing]
+    for name in absent:
+        entry = allowed_missing.get(name)
+        if entry:
+            log.info("ALLOWLISTED [%s] no live table: %s -- %s",
+                     entry["td_ref"], name, entry["reason"])
+        else:
+            log.error("MISSING TABLE: %s", name)
+    for name, entry in allowed_missing.items():
+        if name not in absent:
+            log.warning("allowlist entry no longer needed, the table exists "
+                        "(prune it): %s [%s]", name, entry["td_ref"])
+    for entry in expired:
+        log.error("ALLOWLIST ENTRY PAST ITS DATE: %s", entry)
 
     checked_edges, skipped_edges, new_violations, allowlisted_hits = (
-        evaluate_edges(monitored, build_times, allowlist))
+        evaluate_edges(monitored, build_times, allowlist, seeds))
 
     # Allowlist hygiene: entries that no longer match any live violation
     # should be pruned once their TD item resolves, not accumulate forever.
@@ -316,6 +368,12 @@ def main() -> int:
         len(new_violations), len(missing),
     )
 
+    if expired:
+        log.error(
+            "FAIL: %d allowlist entr(ies) past their date. Fix the gap and "
+            "remove the entry, or renew it with a new date, in %s.",
+            len(expired), args.allowlist,
+        )
     if new_violations:
         log.error(
             "FAIL: %d new stale edge(s). Either rematerialize the stale "
@@ -323,6 +381,19 @@ def main() -> int:
             "add an allowlist entry with a TD reference and reason in %s.",
             len(new_violations), args.allowlist,
         )
+    if missing:
+        log.error(
+            "FAIL: %d table(s) don't exist. Rebuild them, or -- if that is "
+            "deliberate -- add a missing_table allowlist entry in %s.",
+            len(missing), args.allowlist,
+        )
+    if not checked_edges:
+        log.error("FAIL: not a single edge was checked, so this run says "
+                  "nothing about staleness.")
+        return EXIT_OPERATIONAL
+    if missing:
+        return EXIT_MISSING_TABLE
+    if new_violations or expired:
         return EXIT_NEW_VIOLATIONS
 
     log.info("PASS: no undocumented staleness.")

@@ -132,13 +132,47 @@ custom_checks:
       FROM `{{ var.project_id }}.reporting.mart_protocol_interference_trends`
     value: 0
   - name: escalated_days_have_an_escalated_network
-    description: TD-189. Every day with an escalation_level has at least one escalated network in the driving family, and only SINGLE_NETWORK_ANOMALY days have exactly one. Must stay 0.
+    description: TD-189. Every day with an escalation_level has at least one escalated network in the driving family, and only SINGLE_NETWORK_ANOMALY days have exactly one. Since TD-194 also, every day has a protocol_state, and the level is set on escalated and single-network days and on no other. Must stay 0.
     query: |
       SELECT COUNTIF(
-        (escalation_level IS NOT NULL AND (escalated_networks IS NULL OR escalated_networks < 1))
+        protocol_state IS NULL
+        OR (protocol_state IN ('SEVERE_ELEVATION', 'ELEVATED', 'SINGLE_NETWORK_ANOMALY')) != (escalation_level IS NOT NULL)
+        OR (escalation_level IS NOT NULL AND (escalated_networks IS NULL OR escalated_networks < 1))
         OR ((protocol_state = 'SINGLE_NETWORK_ANOMALY') != (escalation_level IS NOT NULL AND escalated_networks = 1))
       )
       FROM `{{ var.project_id }}.reporting.mart_protocol_interference_trends`
+    value: 0
+  - name: volumes_match_daily_signals_by_protocol_and_month
+    description: TD-194. Counts the groups of protocol and month that are only here or only in features.protocol_daily_signals, or where the days' measurement or observation volumes don't add up to that table's; 1 when both are empty. Must stay 0.
+    query: |
+      WITH here AS (
+        SELECT
+          IFNULL(protocol, 'none') AS protocol,
+          IFNULL(FORMAT_DATE('%Y-%m', date_key), 'none') AS month,
+          SUM(measurement_volume) AS measurements,
+          SUM(observation_volume) AS observations
+        FROM `{{ var.project_id }}.reporting.mart_protocol_interference_trends`
+        GROUP BY 1, 2
+      ),
+      source AS (
+        SELECT
+          IFNULL(protocol, 'none') AS protocol,
+          IFNULL(FORMAT_DATE('%Y-%m', measurement_date), 'none') AS month,
+          SUM(measurement_count) AS measurements,
+          SUM(observation_count) AS observations
+        FROM `{{ var.project_id }}.features.protocol_daily_signals`
+        WHERE country = '{{ var.iso2 }}'
+        GROUP BY 1, 2
+      )
+      SELECT
+        COUNTIF(
+          here.measurements IS NULL
+          OR here.observations IS NULL
+          OR here.measurements IS DISTINCT FROM source.measurements
+          OR here.observations IS DISTINCT FROM source.observations
+        ) + IF(COUNT(*) = 0, 1, 0)
+      FROM here
+      FULL OUTER JOIN source USING (protocol, month)
     value: 0
 @bruin */
 

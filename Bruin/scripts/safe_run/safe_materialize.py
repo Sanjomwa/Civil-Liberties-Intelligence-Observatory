@@ -48,6 +48,8 @@ EXIT CODES
     5  cascade and staleness check passed, but the post-run expiry guard
        could not confirm that every seed / BigQuery Python table in the
        cascade has no expiration (see "POST-RUN EXPIRY GUARD")
+    6  staleness check found a monitored table or seed that doesn't exist
+       (its own exit code 3, which here already means "refused"; TD-194)
 
 POST-RUN EXPIRY GUARD
 ---------------------
@@ -109,7 +111,10 @@ sys.path.insert(0, str(STALENESS_DIR))
 
 # Reused, not reimplemented: one parser of `bruin internal parse-pipeline`
 # output, with one defensive shape check, in one place.
-from check_materialization_staleness import parse_pipeline  # noqa: E402
+from check_materialization_staleness import (  # noqa: E402
+    EXIT_MISSING_TABLE as STALENESS_EXIT_MISSING_TABLE,
+    parse_pipeline,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s",
                     stream=sys.stdout)
@@ -121,6 +126,7 @@ EXIT_OPERATIONAL = 2
 EXIT_REFUSED = 3
 EXIT_BRUIN_FAILED = 4
 EXIT_EXPIRY_GUARD_FAILED = 5
+EXIT_MISSING_TABLE = 6
 
 # Assets that must not be reached by an ordinary --downstream cascade,
 # with the remediation for each. Keyed by declared asset name. Empty since
@@ -418,8 +424,8 @@ def check_ooni_verdict_reminder(names: set[str]) -> None:
         "have changed CLIO's own verdict for one or more of the 144 fixed "
         "panel entries, and check_panel()'s CLIO-side regression check only "
         "trusts a panel entry that was refreshed at or after the verdict "
-        "table's last change -- an un-refreshed panel goes STALE/"
-        "INCONCLUSIVE after this cascade, not silently wrong (TD-124).",
+        "table's last change -- after this cascade an un-refreshed panel is "
+        "reported as stale (exit 6), not silently wrong (TD-124, TD-194).",
         ", ".join(hits),
     )
 
@@ -726,7 +732,10 @@ def main() -> int:
         )
         return EXIT_OK
     log.error("RESULT: cascade complete, but the staleness check exited %d "
-              "(1 = new violations, 2 = operational error).", staleness_rc)
+              "(1 = new violations, 2 = operational error, 3 = missing table).",
+              staleness_rc)
+    if staleness_rc == STALENESS_EXIT_MISSING_TABLE:
+        return EXIT_MISSING_TABLE
     return staleness_rc
 
 

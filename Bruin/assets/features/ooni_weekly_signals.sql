@@ -204,6 +204,22 @@ custom_checks:
         OR f.blocked_total_observations IS DISTINCT FROM r.n_obs
         OR f.blocked_count IS DISTINCT FROM r.n_blocked
     value: 0
+  - name: one_row_per_week_and_test
+    description: TD-194. Counts the pairs of week and test that have more than one row, or 1 when the table is empty. Must stay 0.
+    query: |
+      SELECT COUNTIF(n > 1) + IF(COUNT(*) = 0, 1, 0)
+      FROM (
+        SELECT COUNT(*) AS n
+        FROM `{{ var.project_id }}.features.ooni_weekly_signals`
+        GROUP BY week_start_date, test_name
+      )
+    value: 0
+  - name: only_the_configured_country
+    description: TD-194. Counts rows of any other country than the one the run is for, or 1 when the table is empty. The country here is written by this asset, not carried from the data. Must stay 0.
+    query: |
+      SELECT COUNTIF(country IS DISTINCT FROM '{{ var.iso2 }}') + IF(COUNT(*) = 0, 1, 0)
+      FROM `{{ var.project_id }}.features.ooni_weekly_signals`
+    value: 0
 @bruin */
 
 WITH thresholds AS (

@@ -44,6 +44,39 @@ materialization:
   type: table
   strategy: create+replace
 
+custom_checks:
+  - name: observations_match_fact_by_network_protocol_and_month
+    description: TD-194. Counts the groups of network, protocol and month that are only here or only in marts.fact_ooni_censorship_signals, or where observation_count doesn't add up to that table's rows; 1 when both are empty. Must stay 0.
+    query: |
+      WITH here AS (
+        SELECT
+          IFNULL(asn, 'none') AS asn,
+          IFNULL(protocol, 'none') AS protocol,
+          IFNULL(FORMAT_DATE('%Y-%m', measurement_date), 'none') AS month,
+          SUM(observation_count) AS n
+        FROM `{{ var.project_id }}.features.protocol_daily_signals`
+        GROUP BY 1, 2, 3
+      ),
+      source AS (
+        SELECT
+          IFNULL(CAST(probe_asn AS STRING), 'unknown') AS asn,
+          IFNULL(LOWER(protocol), 'none') AS protocol,
+          IFNULL(FORMAT_DATE('%Y-%m', measurement_date), 'none') AS month,
+          COUNT(*) AS n
+        FROM `{{ var.project_id }}.marts.fact_ooni_censorship_signals`
+        GROUP BY 1, 2, 3
+      )
+      SELECT COUNTIF(here.n IS NULL OR here.n IS DISTINCT FROM source.n) + IF(COUNT(*) = 0, 1, 0)
+      FROM here
+      FULL OUTER JOIN source USING (asn, protocol, month)
+    value: 0
+  - name: only_the_configured_country
+    description: TD-194. Counts rows of any other country than the one the run is for, or 1 when the table is empty. Must stay 0.
+    query: |
+      SELECT COUNTIF(country IS DISTINCT FROM '{{ var.iso2 }}') + IF(COUNT(*) = 0, 1, 0)
+      FROM `{{ var.project_id }}.features.protocol_daily_signals`
+    value: 0
+
 columns:
   - name: feature_id
     type: string

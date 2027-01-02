@@ -53,6 +53,35 @@ columns:
     type: date
     checks:
       - name: not_null
+
+custom_checks:
+  - name: every_test_has_rows_in_every_month
+    description: |
+      TD-194. Counts the pairs of test and calendar month without a row, for
+      the six tests in the data and the months of start_date to end_date in
+      pipeline.yml. The downloader (scripts/download_ooni.ps1) also asks for
+      facebookmessenger, which has never had a row. A lost day, week or
+      network is not seen here, as long as the month keeps one row. Must
+      stay 0.
+    query: |
+      SELECT COUNT(*)
+      FROM UNNEST(['dnscheck', 'psiphon', 'signal', 'telegram', 'tor', 'whatsapp']) AS expected_test
+      CROSS JOIN UNNEST(GENERATE_DATE_ARRAY(
+        DATE_TRUNC(DATE '{{ var.start_date }}', MONTH), DATE '{{ var.end_date }}', INTERVAL 1 MONTH
+      )) AS expected_month
+      LEFT JOIN (
+        SELECT DISTINCT test_name, DATE_TRUNC(measurement_date, MONTH) AS month_date
+        FROM `{{ var.project_id }}.stg.ooni_measurements`
+      ) AS found
+        ON found.test_name = expected_test AND found.month_date = expected_month
+      WHERE found.test_name IS NULL
+    value: 0
+  - name: only_the_configured_country
+    description: TD-194. Counts rows of any other country than the one the run is for, or 1 when the table is empty. Must stay 0.
+    query: |
+      SELECT COUNTIF(country IS DISTINCT FROM '{{ var.iso2 }}') + IF(COUNT(*) = 0, 1, 0)
+      FROM `{{ var.project_id }}.stg.ooni_measurements`
+    value: 0
 @bruin */
 
 SELECT

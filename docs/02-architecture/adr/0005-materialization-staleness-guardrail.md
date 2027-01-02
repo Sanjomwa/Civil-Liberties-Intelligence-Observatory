@@ -21,6 +21,12 @@ A standing CI check, `Bruin/scripts/staleness_check/check_materialization_stalen
 
 Deliberately-accepted gaps live in `staleness_allowlist.json` next to the script; each entry must carry `downstream`, `upstream`, a `td_ref`, and a one-line `reason` (a malformed entry is an operational error, not a silent pass). Allowlisted violations are reported but do not fail the check; **only new, undocumented staleness exits non-zero.** Exit codes: 0 = clean or fully allowlisted, 1 = at least one new stale edge, 2 = operational error (bruin parse failure, BigQuery unreachable, malformed allowlist) — an operational failure is never conflated with a pass.
 
+**Amended 2027-01-02 (TD-194).** Until now a monitored table that didn't exist gave a warning and the check passed.
+
+- **Exit codes:** 0 = every edge is in order or excused by an entry in force. 1 = a new stale edge, or an allowlist entry past its date. 2 = operational error, or not a single edge was checked. 3 = a monitored table or a seed doesn't exist and no entry names it. If several apply: 2, then 3, then 1.
+- **Allowlist:** every entry needs `until`, the last day on which it holds. A missing table has its own shape: `missing_table`, `td_ref`, `reason`, `until`. The list is empty.
+- **Seeds count as sources** (`type: bq.seed`). A table built before the last load of its seed is stale. This replaces "only `type: bq.sql`" in Mechanism §3 for the upstream side of an edge. On today's tables the check passes with 60 edges, two more than before.
+
 ## Mechanism (each step verified live, 2026-07-05, not assumed)
 
 1. **Dependency graph**: `bruin internal parse-pipeline Bruin/` emits the entire pipeline as JSON in one call, including every asset's `upstreams`, and needs no connection config — so it runs in CI from a bare checkout. `bruin lineage` (the roadmap's first guess) is human-oriented output and was not needed. Because `parse-pipeline` is an *internal* command whose shape could change on a CLI upgrade, the script validates the output shape defensively and exits 2 with a pointer to this ADR if it ever changes.

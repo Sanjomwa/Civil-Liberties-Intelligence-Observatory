@@ -28,6 +28,38 @@ materialization:
   type: table
   strategy: create+replace
 
+custom_checks:
+  - name: rows_match_scored_results_by_test_and_month
+    description: TD-194. Counts the groups of test and month that are only here or only in int.ooni_experiment_results without its zero-accuracy rows, or whose row counts differ; 1 when both are empty. Must stay 0.
+    query: |
+      WITH here AS (
+        SELECT
+          IFNULL(test_name, 'none') AS test_name,
+          IFNULL(FORMAT_DATE('%Y-%m', measurement_date), 'none') AS month,
+          COUNT(*) AS n
+        FROM `{{ var.project_id }}.marts.fact_ooni_censorship_signals`
+        GROUP BY 1, 2
+      ),
+      source AS (
+        SELECT
+          IFNULL(test_name, 'none') AS test_name,
+          IFNULL(FORMAT_DATE('%Y-%m', measurement_date), 'none') AS month,
+          COUNT(*) AS n
+        FROM `{{ var.project_id }}.int.ooni_experiment_results`
+        WHERE ooni_zero_accuracy_rule_id IS NULL
+        GROUP BY 1, 2
+      )
+      SELECT COUNTIF(here.n IS DISTINCT FROM source.n) + IF(COUNT(*) = 0, 1, 0)
+      FROM here
+      FULL OUTER JOIN source USING (test_name, month)
+    value: 0
+  - name: only_the_configured_country
+    description: TD-194. Counts rows of any other country than the one the run is for, or 1 when the table is empty. Must stay 0.
+    query: |
+      SELECT COUNTIF(country IS DISTINCT FROM '{{ var.iso2 }}') + IF(COUNT(*) = 0, 1, 0)
+      FROM `{{ var.project_id }}.marts.fact_ooni_censorship_signals`
+    value: 0
+
 columns:
   - name: experiment_result_id
     type: string

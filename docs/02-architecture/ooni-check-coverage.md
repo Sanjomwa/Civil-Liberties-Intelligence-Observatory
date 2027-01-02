@@ -63,7 +63,7 @@ The grid is generated from the `@bruin` headers in `Bruin/assets/` and the tests
 | marts (tables ready for analysis) | `marts.fact_protocol_blocking_summary` | Auto | Auto | No check | No check | Auto | No check |
 | features (daily and weekly signals) | `features.ooni_app_block_detector_daily` | Auto | No check | Auto | No check | Auto | No check |
 | features (daily and weekly signals) | `features.ooni_coverage_weekly` | Auto | Auto | Auto | No check | Auto | No check |
-| features (daily and weekly signals) | `features.ooni_weekly_signals` | Auto | No check | Auto | Auto | Auto | No check |
+| features (daily and weekly signals) | `features.ooni_weekly_signals` | Auto | Auto | Auto | Auto | Auto | No check |
 | features (daily and weekly signals) | `features.protocol_daily_signals` | Auto | Auto | Auto | No check | Auto | No check |
 | intelligence (relationships between protocols over time) | `intelligence.protocol_lag_relationships` | Auto | Auto | Auto | No check | Auto | No check |
 | intelligence (relationships between protocols over time) | `intelligence.protocol_relationships` | Auto | Auto | Auto | No check | Auto | No check |

@@ -127,6 +127,44 @@ columns:
     description: Time this table was built (UTC).
 
 custom_checks:
+  - name: rows_match_observations_by_protocol_and_month
+    description: TD-194. Counts the groups of protocol and month that are only here or only in the four observation tables, or whose row counts differ; 1 when all are empty. Must stay 0.
+    query: |
+      WITH here AS (
+        SELECT
+          IFNULL(protocol, 'none') AS protocol,
+          IFNULL(FORMAT_DATE('%Y-%m', measurement_date), 'none') AS month,
+          COUNT(*) AS n
+        FROM `{{ var.project_id }}.int.ooni_experiment_results`
+        GROUP BY 1, 2
+      ),
+      observations AS (
+        SELECT 'dns' AS protocol, measurement_date FROM `{{ var.project_id }}.stg.ooni_dns_observations`
+        UNION ALL
+        SELECT 'tcp' AS protocol, measurement_date FROM `{{ var.project_id }}.stg.ooni_tcp_observations`
+        UNION ALL
+        SELECT 'tls' AS protocol, measurement_date FROM `{{ var.project_id }}.stg.ooni_tls_observations`
+        UNION ALL
+        SELECT 'http' AS protocol, measurement_date FROM `{{ var.project_id }}.stg.ooni_http_observations`
+      ),
+      source AS (
+        SELECT
+          protocol,
+          IFNULL(FORMAT_DATE('%Y-%m', measurement_date), 'none') AS month,
+          COUNT(*) AS n
+        FROM observations
+        GROUP BY 1, 2
+      )
+      SELECT COUNTIF(here.n IS DISTINCT FROM source.n) + IF(COUNT(*) = 0, 1, 0)
+      FROM here
+      FULL OUTER JOIN source USING (protocol, month)
+    value: 0
+  - name: only_the_configured_country
+    description: TD-194. Counts rows of any other country than the one the run is for, or 1 when the table is empty. Must stay 0.
+    query: |
+      SELECT COUNTIF(country IS DISTINCT FROM '{{ var.iso2 }}') + IF(COUNT(*) = 0, 1, 0)
+      FROM `{{ var.project_id }}.int.ooni_experiment_results`
+    value: 0
   - name: zero_accuracy_rows_never_blocking
     description: |
       ADR-0017. A row flagged by OONI's zero-accuracy rules must never

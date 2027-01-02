@@ -72,6 +72,22 @@ No mechanical fix exists even in principle for a CLIO/OONI disagreement — dist
 
 Three-way exit semantics: pass / real disagreement / inconclusive. A fetch error is never treated as a disagreement. If the fetch-error rate in a run exceeds ~20%, the run exits "inconclusive"; only after ~3 consecutive inconclusive runs does the workflow actually fail. The fixed panel doubles as an external-drift canary: if a large fraction of the panel's OONI-side answers change in one run, that's flagged as external change to investigate, categorically separate from a CLIO-side regression.
 
+**Amended 2027-01-02 (TD-194): the exit codes as they are now.** The workflow fails on every code except 0; the "3 consecutive runs" above were never built.
+
+| Code | Meaning |
+|---|---|
+| 0 | Rows were compared and nothing below was found |
+| 1 | A disagreement that isn't on the allow list, or a measurement that OONI scores (`scores.accuracy` above 0) and CLIO gives no verdict |
+| 2 | CLIO's own verdict changed on a panel row, or the measurement is gone |
+| 3 | OONI's answer changed on a panel row |
+| 4 | Inconclusive: no sampled row was compared, or more than 20% of the requests failed, or more than 20% of the sampled rows or of the panel rows came back without a match |
+| 5 | Operational error: BigQuery, configuration, usage, an unknown test, an empty sample, rejected result rows, or any unexpected error |
+| 6 | Stale panel: the verdict table was rebuilt after the last `--mode refresh-panel`. Until now this was part of 4 and hid a real disagreement |
+
+If several apply, the order is 5, 4, 2, 1, 6, 3, 0, and each one is logged and named in the summary. The script writes that summary from the same list as the exit code. It says so when no row agrees and when a test has no panel.
+
+OONI leaves `scores.accuracy` out when it scores a Signal, WhatsApp or Telegram measurement normally. A measurement of these three without a verdict in CLIO is therefore counted and printed, not failed. The ten in the audit table are explained: seven fall under CLIO's rule SIG-B2 (ADR-0017), and three, sampled in August 2026, have a verdict now.
+
 ## Consequences
 
 - Most of this guardrail's value is delivered by the one-time baseline audits, not the recurring monitor — both catchable incidents (TD-71, TD-93) were latent from the day the classifier shipped, not regressions over time.

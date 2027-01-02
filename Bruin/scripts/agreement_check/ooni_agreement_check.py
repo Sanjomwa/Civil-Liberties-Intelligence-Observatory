@@ -79,18 +79,31 @@ RESUMABILITY -- two different persistent files, not to be confused
 
 EXIT CODES
 ----------
-    0  PASS -- no new disagreement signatures, panel unchanged
-    1  new, non-allowlisted disagreement signature found
-    2  panel regression -- CLIO's own verdict changed on a panel row
+    0  PASS -- rows were compared and nothing below was found
+    1  new disagreement: a signature that isn't on the allow list, or a
+       measurement that OONI scores (scores.accuracy above 0) and CLIO
+       gives no verdict
+    2  panel regression -- CLIO's own verdict changed on a panel row, or the
+       measurement is gone from the verdict table
     3  panel external drift -- OONI's real answer changed on a panel row
-    4  INCONCLUSIVE -- fetch error rate exceeded 20%, results not trusted
-    5  operational error (BigQuery, config, or CLI usage failure)
+    4  INCONCLUSIVE -- no sampled row was compared, or more than 20% of the
+       requests to OONI failed, or more than 20% of the sampled rows or of
+       the panel rows came back without a match
+    5  operational error: BigQuery, config, usage, an unknown test, an empty
+       sample, result rows that BigQuery rejected, or any unexpected error
+    6  stale panel -- the verdict table was rebuilt after the last
+       --mode refresh-panel, so CLIO's side of the panel wasn't checked
 If more than one condition applies, the returned code follows THIS
-precedence, most severe first -- NOT numeric order: INCONCLUSIVE (4, an
-untrustworthy fetch rate suppresses everything computed from it) >
-PANEL_REGRESSION (2) > NEW_DISAGREEMENT (1) > PANEL_EXTERNAL_DRIFT (3) >
-OK (0). Every condition found is still logged regardless of which code is
-returned.
+precedence (SEVERITY), most severe first -- NOT numeric order:
+5 > 4 > 2 > 1 > 6 > 3 > 0. Every condition found is logged and named in the
+summary regardless of which code is returned. TD-194 (2027-01-02) added 6
+and the conditions of 1, 4 and 5 beyond the first of each.
+
+--mode refresh-panel returns 0, 2 (an entry changed) or 5. A --dry-run
+compares nothing; its 0 means only that the sampling worked.
+
+The summary (written to GITHUB_STEP_SUMMARY when that is set, and to the
+log) is built from the same list of conditions as the exit code.
 
 USAGE
 -----
@@ -100,7 +113,8 @@ USAGE
     python Bruin/scripts/agreement_check/ooni_agreement_check.py \\
         --test-type dnscheck --mode baseline --strategy stratified
 
-    # see what would be sampled, touch neither the OONI API nor BigQuery
+    # see what would be sampled: runs the sampling queries in BigQuery
+    # (they are billed), sends nothing to OONI, writes nothing
     python Bruin/scripts/agreement_check/ooni_agreement_check.py \\
         --test-type signal --mode monitor --dry-run
 
@@ -192,6 +206,10 @@ DRIVER_COLUMN_BY_TEST_TYPE = {
     "psiphon": "psiphon_failure",
 }
 
+# The tests CLIO has data for. tor is known but gets no verdict, so a run for
+# it ends as inconclusive, not as an unknown name.
+KNOWN_TEST_TYPES = (*DRIVER_COLUMN_BY_TEST_TYPE, "tor")
+
 OONI_API_URL = "https://api.ooni.org/api/v1/measurements"
 RATE_LIMIT_SECONDS = 1.05
 MAX_RETRIES = 3
@@ -220,6 +238,28 @@ EXIT_PANEL_REGRESSION = 2
 EXIT_PANEL_EXTERNAL_DRIFT = 3
 EXIT_INCONCLUSIVE = 4
 EXIT_OPERATIONAL = 5
+EXIT_PANEL_STALE = 6
+
+# Most severe first. See EXIT CODES above.
+SEVERITY = (
+    EXIT_OPERATIONAL, EXIT_INCONCLUSIVE, EXIT_PANEL_REGRESSION,
+    EXIT_NEW_DISAGREEMENT, EXIT_PANEL_STALE, EXIT_PANEL_EXTERNAL_DRIFT,
+)
+
+HEADLINES = {
+    EXIT_OK: "PASS (exit 0): nothing new was found in the rows that were compared.",
+    EXIT_NEW_DISAGREEMENT: "FAIL (exit 1): CLIO and OONI disagree in a way that isn't on the allow list.",
+    EXIT_PANEL_REGRESSION: "FAIL (exit 2): CLIO's own verdict changed on a panel row.",
+    EXIT_PANEL_EXTERNAL_DRIFT: "WARN (exit 3): OONI's answer changed on a panel row.",
+    EXIT_INCONCLUSIVE: "INCONCLUSIVE (exit 4): too little was compared to trust the result.",
+    EXIT_OPERATIONAL: "ERROR (exit 5): the check didn't work as it should.",
+    EXIT_PANEL_STALE: "STALE PANEL (exit 6): CLIO's side of the panel wasn't checked.",
+}
+
+
+class OperationalError(Exception):
+    """Ends the run with exit 5 and this message."""
+
 
 # Derived per-row failure-type expression, shared by every sampling query
 # below. The verdict table has no single failure_type column; this
@@ -274,15 +314,13 @@ def stratify_expr(test_type: str) -> str:
 
 def load_yaml(path: Path) -> dict:
     if not path.exists():
-        log.error("config file not found: %s", path)
-        sys.exit(EXIT_OPERATIONAL)
+        raise OperationalError(f"config file not found: {path.name}")
     return yaml.safe_load(path.read_text()) or {}
 
 
 def load_json(path: Path) -> dict:
     if not path.exists():
-        log.error("config file not found: %s", path)
-        sys.exit(EXIT_OPERATIONAL)
+        raise OperationalError(f"config file not found: {path.name}")
     return json.loads(path.read_text())
 
 
@@ -815,13 +853,23 @@ def compare(sample_rows: list, fetched: dict, mapping: dict, test_type: str) -> 
     audit.ooni_agreement_runs and the console log) and, new for TD-101 Task
     1, a `findings` list with one row per sample_rows entry -- every
     outcome (AGREEMENT/DISAGREEMENT/UNSCORED/UNMATCHED/PANEL), not just
-    disagreements -- for audit.ooni_agreement_findings."""
+    disagreements -- for audit.ooni_agreement_findings.
+
+    TD-194: an UNSCORED row (no CLIO verdict) is counted by what OONI says
+    about its weight. Above 0, OONI scores it. 0 means that OONI gives it no
+    weight either. For Signal, WhatsApp and Telegram OONI leaves the field
+    out when it scores a measurement normally, so "not stated" is a third
+    group: CLIO's zero-accuracy rules (ADR-0017) set some of these aside
+    where OONI's API still shows an older answer."""
     unscored_values = set(mapping.get("unscored_clio_values") or [])
     agreement = 0
     disagreements: dict = {}
     disagreement_examples: dict = {}
     unscored = 0
+    unscored_by_weight = {"scored": [], "none": [], "not stated": []}
+    compared_without_weight = 0
     unmatched = 0
+    panel_unmatched = 0
     panel_results = []
     findings = []
 
@@ -832,18 +880,13 @@ def compare(sample_rows: list, fetched: dict, mapping: dict, test_type: str) -> 
         ooni_results = fetched.get(report_id)
         finding = _base_finding(test_type, row)
 
-        if ooni_results is None:
-            unmatched += 1
-            finding["outcome"] = "UNMATCHED"
-            findings.append(finding)
-            continue
-
         match = next(
-            (r for r in ooni_results if (r.get("input") or None) == (row.get("input") or None)),
+            (r for r in ooni_results or [] if (r.get("input") or None) == (row.get("input") or None)),
             None,
         )
         if match is None:
             unmatched += 1
+            panel_unmatched += is_panel
             finding["outcome"] = "UNMATCHED"
             findings.append(finding)
             continue
@@ -873,12 +916,16 @@ def compare(sample_rows: list, fetched: dict, mapping: dict, test_type: str) -> 
             })
             continue
 
+        accuracy = finding["ooni_scores_accuracy"]
         if clio_verdict is None or clio_verdict in unscored_values:
             unscored += 1
+            weight = "not stated" if accuracy is None else "scored" if accuracy > 0 else "none"
+            unscored_by_weight[weight].append(row["measurement_id"])
             finding["outcome"] = "UNSCORED"
             findings.append(finding)
             continue
 
+        compared_without_weight += accuracy == 0
         if clio_verdict == ooni_verdict:
             agreement += 1
             finding["outcome"] = "AGREEMENT"
@@ -900,7 +947,10 @@ def compare(sample_rows: list, fetched: dict, mapping: dict, test_type: str) -> 
     return {
         "agreement_count": agreement,
         "unscored_count": unscored,
+        "unscored_by_weight": unscored_by_weight,
+        "compared_without_weight": compared_without_weight,
         "unmatched_count": unmatched,
+        "panel_unmatched_count": panel_unmatched,
         "disagreements": disagreements,
         "disagreement_examples": disagreement_examples,
         "panel_results": panel_results,
@@ -1089,13 +1139,15 @@ def ensure_audit_table(client: bigquery.Client, project_id: str) -> None:
     """).result()
 
 
-def write_run(client: bigquery.Client, project_id: str, row: dict) -> None:
+def write_run(client: bigquery.Client, project_id: str, row: dict) -> int:
+    """Returns the number of rejected rows (0 or 1)."""
     ensure_audit_table(client, project_id)
     errors = client.insert_rows_json(f"{project_id}.{AUDIT_TABLE}", [row])
     if errors:
         log.error("failed to write run row to %s: %s", AUDIT_TABLE, errors)
     else:
         log.info("wrote run summary to %s.%s", project_id, AUDIT_TABLE)
+    return len(errors)
 
 
 def ensure_findings_table(client: bigquery.Client, project_id: str) -> None:
@@ -1133,12 +1185,12 @@ def ensure_findings_table(client: bigquery.Client, project_id: str) -> None:
 
 
 def write_findings(client: bigquery.Client, project_id: str, run_id: str,
-                    findings: list, fetched_at: str) -> None:
+                    findings: list, fetched_at: str) -> int:
     """Batched insert (BigQuery's streaming-insert API has practical
     per-request size limits, so 1,000-2,000-row baseline runs are chunked
-    rather than sent in one call)."""
+    rather than sent in one call). Returns the number of rejected rows."""
     if not findings:
-        return
+        return 0
     ensure_findings_table(client, project_id)
     rows = []
     for f in findings:
@@ -1161,14 +1213,125 @@ def write_findings(client: bigquery.Client, project_id: str, run_id: str,
     else:
         log.error("wrote findings to %s.%s with %d row-level error(s) -- see above",
                   AUDIT_FINDINGS_TABLE, project_id, total_errors)
+    return total_errors
+
+
+# --------------------------------------------------------------------------
+# outcome: conditions -> exit code and summary
+# --------------------------------------------------------------------------
+
+def exit_code_for(conditions: list) -> int:
+    """The most severe code among (code, text) conditions, or 0."""
+    found = {code for code, _ in conditions}
+    return next((code for code in SEVERITY if code in found), EXIT_OK)
+
+
+def find_conditions(facts: dict) -> list:
+    """Every reason not to say PASS, as (exit code, sentence)."""
+    conditions = []
+
+    def add(code, holds, text):
+        if holds:
+            conditions.append((code, text))
+
+    limit = INCONCLUSIVE_ERROR_RATE
+    add(EXIT_INCONCLUSIVE, facts["error_rate"] > limit,
+        f"{facts['error_rate']:.0%} of the requests to OONI failed (limit {limit:.0%}).")
+    add(EXIT_INCONCLUSIVE, facts["agree"] + facts["disagree"] == 0,
+        "No sampled row was compared with OONI.")
+    add(EXIT_INCONCLUSIVE, facts["sampled_unmatched"] > limit * facts["sampled"],
+        f"{facts['sampled_unmatched']} of {facts['sampled']} sampled rows came back without a match "
+        f"(limit {limit:.0%}).")
+    add(EXIT_INCONCLUSIVE, facts["panel_unmatched"] > limit * facts["panel"],
+        f"{facts['panel_unmatched']} of {facts['panel']} panel rows came back without a match "
+        f"(limit {limit:.0%}).")
+    add(EXIT_PANEL_REGRESSION, facts["regressions"],
+        f"CLIO's verdict changed on {facts['regressions']} panel row(s).")
+    add(EXIT_PANEL_REGRESSION, facts["vanished"],
+        f"{facts['vanished']} panel row(s) are gone from CLIO's verdict table.")
+    add(EXIT_NEW_DISAGREEMENT, facts["new"],
+        f"{facts['new']} sampled row(s) disagree with OONI in a way that isn't on the allow list.")
+    add(EXIT_NEW_DISAGREEMENT, facts["no_verdict_scored"],
+        f"OONI scores {facts['no_verdict_scored']} sampled row(s) that have no verdict in CLIO.")
+    add(EXIT_PANEL_STALE, facts["stale"],
+        f"CLIO's side of {facts['stale']} panel row(s) wasn't checked: the verdict table was rebuilt after "
+        "the panel was last refreshed. Run --mode refresh-panel.")
+    add(EXIT_PANEL_EXTERNAL_DRIFT, facts["drifts"],
+        f"OONI's answer changed on {facts['drifts']} panel row(s).")
+    return conditions
+
+
+def summary_text(title: str, conditions: list, facts: dict | None, dry_run: bool = False) -> str:
+    """The run in plain words. The heading comes from the same conditions as
+    the exit code."""
+    code = exit_code_for(conditions)
+    if dry_run and code == EXIT_OK:
+        return f"### DRY RUN (exit 0): {title}. Nothing was compared."
+    lines = [f"### {HEADLINES[code]}", "", f"Checked: {title}.", ""]
+    lines += [f"- {text} (exit {c})" for c, text in conditions]
+    if not facts:
+        return "\n".join(lines + ["- Nothing was compared."])
+
+    compared = facts["agree"] + facts["disagree"]
+    if compared and not facts["agree"]:
+        lines.append(
+            f"- **No sampled row agrees with OONI.** All {compared} compared rows disagree; "
+            f"{facts['allowlisted']} of them are on the allow list as known differences. "
+            "This run doesn't show that CLIO and OONI agree."
+        )
+    if facts["compared_without_weight"]:
+        lines.append(
+            f"- OONI gives no weight to {facts['compared_without_weight']} of the {compared} compared rows, "
+            "so its answer for them isn't a verdict, and an agreement there says little."
+        )
+    if not facts["panel_checked_in_this_mode"]:
+        lines.append("- The panel isn't part of a baseline run.")
+    elif not facts["panel"]:
+        lines.append("- **This test has no panel,** so no fixed measurements were checked.")
+    lines += [
+        "",
+        "| Sampled rows | |",
+        "|---|---|",
+        f"| Agree with OONI | {facts['agree']} |",
+        f"| Disagree, new | {facts['new']} |",
+        f"| Disagree, on the allow list | {facts['allowlisted']} |",
+        f"| No verdict in CLIO, no weight at OONI either | {facts['no_verdict_no_weight']} |",
+        f"| No verdict in CLIO, OONI states no weight | {facts['no_verdict_not_stated']} |",
+        f"| No verdict in CLIO, but OONI scores it | {facts['no_verdict_scored']} |",
+        f"| Not returned by OONI | {facts['sampled_unmatched']} |",
+        f"| **All** | **{facts['sampled']}** |",
+        "",
+        "| Panel rows | |",
+        "|---|---|",
+        f"| OONI's answer checked | {facts['panel'] - facts['panel_unmatched']} |",
+        f"| CLIO's verdict checked too | {facts['panel'] - facts['panel_unmatched'] - facts['stale']} |",
+        f"| Not returned by OONI | {facts['panel_unmatched']} |",
+        f"| **All** | **{facts['panel']}** |",
+    ]
+    return "\n".join(lines)
+
+
+def write_summary(text: str) -> None:
+    log.info("SUMMARY\n%s", text)
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as summary:
+            summary.write(text + "\n")
 
 
 # --------------------------------------------------------------------------
 # main
 # --------------------------------------------------------------------------
 
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        """argparse exits with 2, which here means a panel regression."""
+        self.print_usage(sys.stderr)
+        raise OperationalError(f"wrong usage: {message}")
+
+
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         description="OONI agreement-check harness (TD-100/ADR-0013 steps 1-4): "
                     "sample CLIO's own OONI verdicts, fetch OONI's real "
                     "classification for the same measurements, compare, and "
@@ -1193,27 +1356,54 @@ def parse_args() -> argparse.Namespace:
         default=os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get("GCP_PROJECT_ID"),
     )
     parser.add_argument("--dry-run", action="store_true",
-                        help="baseline/monitor: show what would be sampled/fetched, "
-                             "no OONI API calls, no BigQuery writes. refresh-panel: "
+                        help="baseline/monitor: run the sampling queries in BigQuery "
+                             "(they are billed) and show what would be fetched; no "
+                             "OONI API calls, nothing is written. refresh-panel: "
                              "run the BigQuery dry-run cost estimate only, no real "
                              "query, no panel.json write.")
     args = parser.parse_args()
     if args.mode in ("baseline", "monitor") and not args.test_type:
         parser.error("--test-type is required for --mode baseline/monitor")
+    if args.test_type and args.test_type not in KNOWN_TEST_TYPES:
+        parser.error(f"{args.test_type!r} isn't a known test; known: {', '.join(sorted(KNOWN_TEST_TYPES))}")
+    if not args.project_id:
+        parser.error("no project id: pass --project-id or set GOOGLE_CLOUD_PROJECT")
     return args
 
 
 def main() -> int:
-    args = parse_args()
-    if not args.project_id:
-        log.error("no project id: pass --project-id or set GOOGLE_CLOUD_PROJECT")
-        return EXIT_OPERATIONAL
+    """Run, then write the summary. No error leaves here as Python's own exit
+    code 1, which means a new disagreement."""
+    args, conditions, facts = None, [], {}
+    try:
+        args = parse_args()
+        if args.mode == "refresh-panel":
+            return refresh_panel(bq_client(args.project_id), args.project_id, load_json(PANEL_PATH),
+                                  args.test_type, args.all, args.dry_run)
+        run_check(args, conditions, facts)
+    except OperationalError as exc:
+        log.error("%s", exc)
+        conditions.append((EXIT_OPERATIONAL, str(exc)))
+    except Exception as exc:
+        log.exception("unexpected error")
+        conditions.append((EXIT_OPERATIONAL, f"The run stopped on an unexpected error "
+                                             f"({type(exc).__name__}); see the log."))
 
+    title = f"{args.test_type or 'panel'}, {args.mode} mode" if args else "nothing, the options were wrong"
+    exit_code = exit_code_for(conditions)
+    try:
+        write_summary(summary_text(title, conditions, facts, bool(args and args.dry_run)))
+    except OSError:
+        log.exception("could not write the summary")
+        return EXIT_OPERATIONAL
+    return exit_code
+
+
+def run_check(args: argparse.Namespace, conditions: list, facts: dict) -> None:
+    """Baseline or monitor. Fills `conditions` and `facts` as it goes, so that
+    the summary still has them if a later step fails."""
     panel = load_json(PANEL_PATH)
     client = bq_client(args.project_id)
-
-    if args.mode == "refresh-panel":
-        return refresh_panel(client, args.project_id, panel, args.test_type, args.all, args.dry_run)
 
     mapping = load_yaml(MAPPING_PATH)
     coverage_log = load_json(COVERAGE_LOG_PATH) if args.mode == "monitor" else {"cells": {}}
@@ -1227,6 +1417,10 @@ def main() -> int:
     else:
         sample_rows = sample_monitor(client, args.project_id, args.test_type, coverage_log)
 
+    sampled_count = sum(not r.get("_is_panel") for r in sample_rows)
+    if not sampled_count:
+        raise OperationalError(f"the sample for {args.test_type} is empty: CLIO's tables have no row to check")
+
     fetched, error_count, total_report_ids = fetch_all(
         sample_rows, args.test_type, args.mode, args.dry_run)
 
@@ -1234,10 +1428,9 @@ def main() -> int:
         log.info("--dry-run complete: sampled %d row(s), %d unique report_id(s). "
                   "No API calls, no BigQuery writes, no config files changed.",
                   len(sample_rows), total_report_ids)
-        return EXIT_OK
+        return
 
     error_rate = error_count / total_report_ids if total_report_ids else 0.0
-    inconclusive = error_rate > INCONCLUSIVE_ERROR_RATE
 
     run_id = uuid.uuid4().hex
     fetched_at = datetime.now(timezone.utc).isoformat()
@@ -1268,17 +1461,21 @@ def main() -> int:
         save_json(COVERAGE_LOG_PATH, coverage_log)
 
     panel_entries_for_type = [e for e in panel.get("entries", []) if e.get("test_name") == args.test_type]
+    panel_count = len(panel_entries_for_type) if args.mode == "monitor" else 0
     if not panel_entries_for_type:
         panel_status = "EMPTY"
-    elif stale:
-        # TD-124: a stale CLIO-side snapshot suppresses trusting REGRESSION/
-        # VANISHED for those entries -- highest precedence after EMPTY,
-        # same reasoning as INCONCLUSIVE suppressing everything below it.
-        panel_status = "STALE"
+    elif args.mode != "monitor":
+        panel_status = "NOT_CHECKED"  # a baseline sample holds no panel rows
     elif regressions:
+        # check_panel() never reports a stale entry as regressed or vanished,
+        # so these are real even when other entries are stale (TD-194).
         panel_status = "REGRESSION"
     elif vanished:
         panel_status = "VANISHED"
+    elif stale:
+        panel_status = "STALE"
+    elif result["panel_unmatched_count"] == panel_count:
+        panel_status = "NOT_RETURNED"
     elif drifts:
         panel_status = "EXTERNAL_DRIFT"
     else:
@@ -1315,32 +1512,44 @@ def main() -> int:
             "result): %s", s,
         )
 
-    # TD-124: a stale panel snapshot is folded into the same INCONCLUSIVE
-    # signal as a high fetch-error-rate -- both mean "the result below is
-    # not trustworthy," and INCONCLUSIVE already has top precedence.
-    inconclusive = inconclusive or bool(stale)
+    by_weight = result["unscored_by_weight"]
+    for measurement_id in by_weight["scored"]:
+        log.error("NO CLIO VERDICT, BUT OONI SCORES IT: %s", measurement_id)
+    for measurement_id in by_weight["not stated"]:
+        log.warning("NO CLIO VERDICT, OONI STATES NO WEIGHT: %s", measurement_id)
 
-    if inconclusive:
-        exit_code = EXIT_INCONCLUSIVE
-        if error_rate > INCONCLUSIVE_ERROR_RATE:
-            log.error("INCONCLUSIVE: fetch error rate %.1f%% exceeds the %.0f%% "
-                      "threshold -- results below are not trusted.",
-                      error_rate * 100, INCONCLUSIVE_ERROR_RATE * 100)
-        if stale:
-            log.error("INCONCLUSIVE: %d panel entrie(s) are stale (see PANEL ENTRY "
-                      "STALE above) -- run --mode refresh-panel before trusting the "
-                      "CLIO-side panel result.", len(stale))
-    elif regressions or vanished:
-        exit_code = EXIT_PANEL_REGRESSION
-    elif new_disagreements:
-        exit_code = EXIT_NEW_DISAGREEMENT
-    elif drifts:
-        exit_code = EXIT_PANEL_EXTERNAL_DRIFT
-    else:
-        exit_code = EXIT_OK
-        log.info("PASS: no new disagreement signatures, panel unchanged.")
+    facts.update({
+        "sampled": sampled_count,
+        "sampled_unmatched": result["unmatched_count"] - result["panel_unmatched_count"],
+        "agree": result["agreement_count"],
+        "disagree": sum(result["disagreements"].values()),
+        "new": sum(new_disagreements.values()),
+        "allowlisted": sum(count for count, _ in allowlisted.values()),
+        "compared_without_weight": result["compared_without_weight"],
+        "no_verdict_scored": len(by_weight["scored"]),
+        "no_verdict_no_weight": len(by_weight["none"]),
+        "no_verdict_not_stated": len(by_weight["not stated"]),
+        "panel_checked_in_this_mode": args.mode == "monitor",
+        "panel": panel_count,
+        "panel_unmatched": result["panel_unmatched_count"],
+        "regressions": len(regressions),
+        "vanished": len(vanished),
+        "drifts": len(drifts),
+        "stale": len(stale),
+        "error_rate": error_rate,
+    })
+    conditions.extend(find_conditions(facts))
+    for code, text in conditions:
+        log.error("FOUND (exit %d): %s", code, text)
 
-    write_run(client, args.project_id, {
+    # TD-101 Task 1: one row per sampled measurement, every outcome (not
+    # just disagreements) -- written in addition to the run-summary row
+    # below, never instead of it. First, so that the run row carries the
+    # final exit code.
+    if write_findings(client, args.project_id, run_id, result["findings"], fetched_at):
+        conditions.append((EXIT_OPERATIONAL, "BigQuery rejected some of the result rows; see the log."))
+
+    rejected = write_run(client, args.project_id, {
         "run_id": run_id,
         "run_timestamp": fetched_at,
         "test_type": args.test_type,
@@ -1356,15 +1565,10 @@ def main() -> int:
             serialize_disagreements(result["disagreements"], result["disagreement_examples"])),
         "panel_status": panel_status,
         "fetch_error_rate": error_rate,
-        "exit_code": exit_code,
+        "exit_code": exit_code_for(conditions),
     })
-
-    # TD-101 Task 1: one row per sampled measurement, every outcome (not
-    # just disagreements) -- written in addition to the run-summary row
-    # above, never instead of it.
-    write_findings(client, args.project_id, run_id, result["findings"], fetched_at)
-
-    return exit_code
+    if rejected:
+        conditions.append((EXIT_OPERATIONAL, "BigQuery rejected the row for this run; see the log."))
 
 
 if __name__ == "__main__":

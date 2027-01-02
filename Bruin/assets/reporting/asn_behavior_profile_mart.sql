@@ -304,6 +304,24 @@ custom_checks:
       )
       FROM `{{ var.project_id }}.reporting.asn_behavior_profile_mart`
     value: 0
+  - name: observations_match_daily_signals_by_network
+    description: TD-194. Counts the networks that are only here or only in features.protocol_daily_signals, or whose observation_count doesn't add up to that table's; 1 when both are empty. Must stay 0.
+    query: |
+      WITH here AS (
+        SELECT IFNULL(asn, 'none') AS asn, SUM(observation_count) AS n
+        FROM `{{ var.project_id }}.reporting.asn_behavior_profile_mart`
+        GROUP BY 1
+      ),
+      source AS (
+        SELECT IFNULL(asn, 'none') AS asn, SUM(observation_count) AS n
+        FROM `{{ var.project_id }}.features.protocol_daily_signals`
+        WHERE country = '{{ var.iso2 }}'
+        GROUP BY 1
+      )
+      SELECT COUNTIF(here.n IS NULL OR here.n IS DISTINCT FROM source.n) + IF(COUNT(*) = 0, 1, 0)
+      FROM here
+      FULL OUTER JOIN source USING (asn)
+    value: 0
 @bruin */
 
 

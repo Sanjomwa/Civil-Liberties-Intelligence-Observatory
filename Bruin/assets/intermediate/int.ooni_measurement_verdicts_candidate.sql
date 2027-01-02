@@ -311,6 +311,35 @@ custom_checks:
       FROM `{{ var.project_id }}.int.ooni_measurement_verdicts_candidate`
       WHERE probe_accuracy_gate = 'UNKNOWN_VERSION'
     value: 0
+  - name: rows_match_source_by_test_and_month
+    description: TD-194. Counts the groups of test and month that are only here or only in stg.ooni_measurement_summary, or whose row counts differ; 1 when both are empty. Must stay 0.
+    query: |
+      WITH here AS (
+        SELECT
+          IFNULL(test_name, 'none') AS test_name,
+          IFNULL(FORMAT_DATE('%Y-%m', measurement_date), 'none') AS month,
+          COUNT(*) AS n
+        FROM `{{ var.project_id }}.int.ooni_measurement_verdicts_candidate`
+        GROUP BY 1, 2
+      ),
+      source AS (
+        SELECT
+          IFNULL(test_name, 'none') AS test_name,
+          IFNULL(FORMAT_DATE('%Y-%m', measurement_date), 'none') AS month,
+          COUNT(*) AS n
+        FROM `{{ var.project_id }}.stg.ooni_measurement_summary`
+        GROUP BY 1, 2
+      )
+      SELECT COUNTIF(here.n IS DISTINCT FROM source.n) + IF(COUNT(*) = 0, 1, 0)
+      FROM here
+      FULL OUTER JOIN source USING (test_name, month)
+    value: 0
+  - name: only_the_configured_country
+    description: TD-194. Counts rows of any other country than the one the run is for, or 1 when the table is empty. Must stay 0.
+    query: |
+      SELECT COUNTIF(country IS DISTINCT FROM '{{ var.iso2 }}') + IF(COUNT(*) = 0, 1, 0)
+      FROM `{{ var.project_id }}.int.ooni_measurement_verdicts_candidate`
+    value: 0
 
 columns:
   - name: measurement_id
