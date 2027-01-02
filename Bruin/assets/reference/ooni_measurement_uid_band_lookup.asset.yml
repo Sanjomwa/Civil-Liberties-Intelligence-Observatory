@@ -22,10 +22,13 @@ description: |
     row, for this report_id and input. No choice is made between them;
     measurement_uid is empty and the row stays UNDETERMINED downstream.
   - NO_RESULT: the API returned no result for this report_id and input.
-  - FETCH_FAILED: the request failed after one retry.
+  - FETCH_FAILED: the request failed after one retry. No row has it:
+    scripts/fetch_ooni_receive_times.py leaves such a row out, so that the
+    next run asks again.
 
-  A one-off snapshot. Measurements ingested later need the same band
-  check before this table is assumed to cover them.
+  Measurements loaded later need their own band rows.
+  scripts/fetch_ooni_receive_times.py finds them in a new Parquet file and
+  adds them; it never changes a row that is here.
 parameters:
   path: ./ooni_measurement_uid_band_lookup.csv
 columns:

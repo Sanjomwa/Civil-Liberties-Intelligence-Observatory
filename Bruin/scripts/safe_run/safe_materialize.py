@@ -108,6 +108,14 @@ STALENESS_DIR = SCRIPT_DIR.parent / "staleness_check"
 STALENESS_SCRIPT = STALENESS_DIR / "check_materialization_staleness.py"
 
 sys.path.insert(0, str(STALENESS_DIR))
+sys.path.insert(0, str(PIPELINE_DIR.parent / "scripts"))
+
+from ooni_file_list import (  # noqa: E402
+    BASE_TABLE_GIB,
+    growth,
+    read_file_list,
+    released_files,
+)
 
 # Reused, not reimplemented: one parser of `bruin internal parse-pipeline`
 # output, with one defensive shape check, in one place.
@@ -161,7 +169,7 @@ OONI_VERDICT_LAYER_ASSETS = {
 MEASURED_REBUILD_GIB = {
     # Reads an EXTERNAL Parquet table, so its dry run is LOWER_BOUND 0.
     # Last real rebuild billed 61.47 GiB (job of 2026-07-06).
-    "stg.ooni_measurements": 61.5,
+    "stg.ooni_measurements": BASE_TABLE_GIB,
     # The dry run covers it (UPPER_BOUND, equal to the real bytes); kept in
     # case render fails. Billed 20.26 GiB in the 2026-11-23 cascade and
     # again on 2026-12-02 (TD-168 found no output-neutral way to cut it).
@@ -226,10 +234,26 @@ def dry_run_sql(sql: str) -> dict:
         raise RuntimeError(f"unreadable bq dry-run output: {exc}") from exc
 
 
+def measured_gib(name: str) -> tuple[float, str]:
+    """A measured figure and how to describe it.
+
+    Both figures were measured with one OONI file attached. They grow with the
+    released files in Bruin/config/ooni_files.json.
+    """
+    try:
+        factor = growth(released_files(read_file_list()))
+    except Exception as exc:  # the estimate must never block a run
+        log.warning("the list of OONI files can't be read (%s); the figure for %s is the "
+                    "one measured with a single file and may be too low", exc, name)
+        factor = 1.0
+    text = "measured figure" if factor == 1 else f"measured figure x {factor:.2f} for the files added since"
+    return MEASURED_REBUILD_GIB[name] * factor, text
+
+
 def _fallback(name: str, reason: str) -> Estimate:
     if name in MEASURED_REBUILD_GIB:
-        return Estimate(MEASURED_REBUILD_GIB[name] * GIB, "fallback",
-                        f"measured figure; {reason}")
+        gib, text = measured_gib(name)
+        return Estimate(gib * GIB, "fallback", f"{text}; {reason}")
     return Estimate(None, "not estimated", reason)
 
 

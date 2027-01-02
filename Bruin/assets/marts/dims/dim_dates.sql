@@ -6,8 +6,10 @@ type: bq.sql
 connection: bigquery-default
 
 description: |
-  Canonical date dimension covering June 2023 through June 2025
-  for temporal analysis across observability marts.
+  Canonical date dimension for temporal analysis across observability marts.
+  Its range is start_date to end_date in Bruin/pipeline.yml. Marts that join to
+  it have no row for a day outside that range, so end_date has to move with
+  the data.
 
 owner: civil-liberties-pipeline
 
@@ -18,7 +20,7 @@ materialization:
 columns:
   - name: date_key
     type: date
-    description: Calendar date, every day from 2023-06-01 to 2025-06-30. One row per date (the grain).
+    description: Calendar date, every day from start_date to end_date in Bruin/pipeline.yml. One row per date (the grain).
     checks:
       - name: not_null
       - name: unique
@@ -29,8 +31,8 @@ WITH date_spine AS (
     SELECT d AS date_key
     FROM UNNEST(
         GENERATE_DATE_ARRAY(
-            DATE '2023-06-01',
-            DATE '2025-06-30',
+            DATE '{{ var.start_date }}',
+            DATE '{{ var.end_date }}',
             INTERVAL 1 DAY
         )
     ) AS d

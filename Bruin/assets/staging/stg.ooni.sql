@@ -59,10 +59,9 @@ custom_checks:
     description: |
       TD-194. Counts the pairs of test and calendar month without a row, for
       the six tests in the data and the months of start_date to end_date in
-      pipeline.yml. The downloader (scripts/download_ooni.ps1) also asks for
-      facebookmessenger, which has never had a row. A lost day, week or
-      network is not seen here, as long as the month keeps one row. Must
-      stay 0.
+      pipeline.yml. The downloader (scripts/download_ooni.ps1) asks for the
+      same six unless a switch adds another. A lost day, week or network is
+      not seen here, as long as the month keeps one row. Must stay 0.
     query: |
       SELECT COUNT(*)
       FROM UNNEST(['dnscheck', 'psiphon', 'signal', 'telegram', 'tor', 'whatsapp']) AS expected_test

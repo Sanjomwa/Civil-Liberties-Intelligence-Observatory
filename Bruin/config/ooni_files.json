@@ -1,0 +1,14 @@
+[
+  {
+    "first_day": "2023-06-01",
+    "last_day": "2025-06-30",
+    "object": "staging/ooni/ooni_measurements.parquet",
+    "bytes": 15630526771,
+    "md5": "DBuHSg+dfZiDL+L92Fdqvg==",
+    "rows": 1354848,
+    "sha256": null,
+    "manifest": null,
+    "released": true,
+    "note": "Uploaded on 4 May 2026, before the reader wrote manifests, so it has none and its SHA-256 was not recorded. The rows are those of the live table."
+  }
+]

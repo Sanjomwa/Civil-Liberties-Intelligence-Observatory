@@ -15,6 +15,9 @@ description: |
   The reading itself is done by scripts/local_ingest_ooni.py. The run fails, and
   leaves the old Parquet and manifest in place, if any input file can't be read
   in full.
+  The period is start_date to end_date in Bruin/pipeline.yml, or the run's own
+  --var. For a file with newer months only, use the reader directly: a --var
+  applies to every asset of a run (docs/03-development/adding-newer-ooni-data.md).
 
 materialization:
   type: table
@@ -23,6 +26,8 @@ materialization:
 
 from __future__ import annotations
 
+import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -41,17 +46,30 @@ from local_ingest_ooni import run_ingest  # noqa: E402
 ROOT = PROJECT_ROOT / "data/dev/ooni/ooni-kenya-censorship"
 OUT_FILE = PROJECT_ROOT / "data/dev/ooni/ooni_measurements.parquet"
 
-START_DATE = "2023-06-01"
-END_DATE = "2025-06-30"
 PROBE_CC = "KE"
 
 
+def period() -> tuple[str, str]:
+    """start_date and end_date of Bruin/pipeline.yml, or of the run's own --var.
+
+    Bruin hands both over in BRUIN_VARS. Never guessed: without them, nothing is read.
+    """
+    variables = json.loads(os.getenv("BRUIN_VARS") or "{}")
+    missing = [name for name in ("start_date", "end_date") if not variables.get(name)]
+    if missing:
+        raise RuntimeError(
+            f"BRUIN_VARS has no {' and no '.join(missing)}. Run this asset through Bruin, "
+            "or run scripts/local_ingest_ooni.py with --start-date and --end-date.")
+    return variables["start_date"], variables["end_date"]
+
+
 def materialize() -> pd.DataFrame:
+    start_date, end_date = period()
     manifest = run_ingest(
         root=ROOT,
         out_file=OUT_FILE,
-        start_date=START_DATE,
-        end_date=END_DATE,
+        start_date=start_date,
+        end_date=end_date,
         probe_cc=PROBE_CC,
         workers=1,
     )

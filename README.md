@@ -185,6 +185,7 @@ Generated from the repository's tracked files (`git ls-files`), not the local wo
 |   |   |-- country_literal_check/    # CI guard against hardcoded country literals
 |   |   |-- fingerprint/              # Table fingerprint snapshot and compare (TD-178)
 |   |   |-- outage_records/           # Loads outage records into a private dataset (ADR-0021)
+|   |   |-- private_build/            # Builds newer OONI months in a private dataset before review
 |   |   |-- safe_run/                 # Cascade-safe materialize wrapper (ADR-0012): use
 |   |   |                             # it for every rebuild after the first full build
 |   |   `-- staleness_check/          # Materialization-staleness CI guard
@@ -270,9 +271,11 @@ Generated from the repository's tracked files (`git ls-files`), not the local wo
 |   `-- query_log.sql        # Tracked but empty; TD-32 recommends deletion (not yet done)
 |-- scripts/
 |   |-- download_ooni.ps1
+|   |-- fetch_ooni_receive_times.py  # Adds rows to the receive-time lookup for a new file
 |   |-- local_ingest_ooni.py
 |   |-- lumen_parquet.py
-|   `-- ooni_api_validation.py     # Live cross-check against OONI's own API (rate-limited, disk-cached)
+|   |-- ooni_api_validation.py     # Live cross-check against OONI's own API (rate-limited, disk-cached)
+|   `-- ooni_file_list.py          # Reads the list of OONI files (Bruin/config/ooni_files.json)
 |-- streamlit/
 |   |-- app.py                # Thin st.navigation entrypoint - pages own their
 |   |   |                     # title/icon via st.Page(), not filename parsing
@@ -454,7 +457,7 @@ Four sources feed the pipeline. Their raw-ingest assets expect real, specific lo
 
 | Source | Required? | Where to get it | Exact expected path |
 |---|---|---|---|
-| **OONI** | Yes — feeds the protocol/censorship-measurement chain, the dashboard's primary evidence source | OONI's public S3 bucket, `s3://ooni-data-eu-fra/raw/<YYYYMMDD>/` (no account needed), fetched with `scripts/download_ooni.ps1` (`aws s3 sync --no-sign-request`, Kenya only; set the start date and folder at the top of the script, then move the files to the path at right). CLIO's corpus contains six test types: dnscheck, WhatsApp, Telegram, Psiphon, Signal and Tor. Web Connectivity and Facebook Messenger were missing because the script's patterns used `web_connectivity`/`facebook_messenger`, while the bucket's folders are `webconnectivity`/`facebookmessenger`; the script now uses the folder names, with Web Connectivity off by default because of its size (about 90 GB compressed for this window). **Web Connectivity and Facebook Messenger are not in the corpus**, although OONI holds about 5.1 million and 51,000 Kenya measurements of them for 2023-06-01 to 2025-06-30 (OONI aggregation API, checked 2026-11-05). CLIO's OONI layer therefore does not cover website blocking. | `.jsonl.gz` files under `data/dev/ooni/ooni-kenya-censorship/`, normalized by `raw.ooni_conflict_measurements` into `data/dev/ooni/ooni_measurements.parquet` |
+| **OONI** | Yes — feeds the protocol/censorship-measurement chain, the dashboard's primary evidence source | OONI's public S3 bucket, `s3://ooni-data-eu-fra/raw/<YYYYMMDD>/` (no account needed), fetched with `scripts/download_ooni.ps1` (`aws s3 sync --no-sign-request`, Kenya only; give the folder and the dates as parameters, then move the files to the path at right). CLIO's corpus contains six test types: dnscheck, WhatsApp, Telegram, Psiphon, Signal and Tor. Web Connectivity and Facebook Messenger were missing because the script's patterns used `web_connectivity`/`facebook_messenger`, while the bucket's folders are `webconnectivity`/`facebookmessenger`; the script now uses the folder names, with Web Connectivity off by default because of its size (about 90 GB compressed for this window) and Facebook Messenger off because CLIO's rules for it have never been checked on real records. **Web Connectivity and Facebook Messenger are not in the corpus**, although OONI holds about 5.1 million and 51,000 Kenya measurements of them for 2023-06-01 to 2025-06-30 (OONI aggregation API, checked 2026-11-05). CLIO's OONI layer therefore does not cover website blocking. | `.jsonl.gz` files under `data/dev/ooni/ooni-kenya-censorship/`, normalized by `raw.ooni_conflict_measurements` into `data/dev/ooni/ooni_measurements.parquet` |
 | **Google Transparency Report** | Feeds `platform_pressure_score` (internal context; reuse terms undetermined); the pipeline can be scoped to skip it (see below) | Google's Transparency Report government-requests pages, CSV export per report type (no official bulk API confirmed — see `docs/02-architecture/data_sources.md`) | `data/dev/google/google-government-removal-requests.csv` and `data/dev/google/google-government-detailed-removal-requests.csv` |
 | **Lumen** | No — nothing to obtain | N/A. `raw.lumen_requests` fabricates its rows in code (`np.random.seed(42)`, deterministic); it does not read any external file. This branch is also formally excluded from the composite pressure score (ADR-0004) — it materializes but nothing live reads it. | N/A |
 

@@ -7,10 +7,43 @@
 # Re-running resumes: aws s3 sync skips files already downloaded.
 # "Done." appears only when every day succeeded. Otherwise the failed days are listed
 # and the exit code is 1.
+#
+# For newer months, give each period a folder of its own (docs/03-development/adding-newer-ooni-data.md):
+#   ./download_ooni.ps1 -BaseDir <new folder> -StartDate 2025-07-01 -EndDate 2025-09-30
+# Dates are written YYYY-MM-DD and are UTC days. Without parameters, the script asks for
+# the period in Bruin/pipeline.yml (tests/test_ooni_dates.py keeps the two the same).
 
-$BaseDir   = "C:\ooni-kenya-censorship"
-$StartDate = "2023-06-01"
-$EndDate   = "2025-06-30"
+param(
+    [string]$BaseDir   = "C:\ooni-kenya-censorship",
+    [string]$StartDate = "2023-06-01",
+    [string]$EndDate   = "2025-06-30",
+
+    # Web Connectivity is large: about 115 MB a day for Kenya, roughly 90 GB for
+    # June 2023 to June 2025 (OONI file listings sampled 2026-11-05).
+    # Off by default. Ask for it only after planning disk space, storage and cost.
+    [switch]$IncludeWebConnectivity,
+
+    # Off by default: CLIO's rules for Facebook Messenger have never been checked on real
+    # records, and two checks stop a rebuild when its rows arrive.
+    [switch]$IncludeFacebookMessenger
+)
+
+# An exact format, so that no system setting can swap day and month.
+function Read-Day([string]$Name, [string]$Text) {
+    $day = [datetime]::MinValue
+    if (-not [datetime]::TryParseExact($Text, "yyyy-MM-dd", [cultureinfo]::InvariantCulture,
+                                       [System.Globalization.DateTimeStyles]::None, [ref]$day)) {
+        Write-Host "$Name has to be a date like 2025-07-01; it is '$Text'. Nothing was downloaded." -ForegroundColor Red
+        exit 1
+    }
+    return $day
+}
+$firstDay = Read-Day "StartDate" $StartDate
+$lastDay  = Read-Day "EndDate" $EndDate
+if ($lastDay -lt $firstDay) {
+    Write-Host "EndDate ($EndDate) is before StartDate ($StartDate). Nothing was downloaded." -ForegroundColor Red
+    exit 1
+}
 
 # The bucket sorts files by upload day, and a test that ran in the window can be uploaded
 # after it closed. So the loop goes on for this many upload days after $EndDate. The
@@ -18,12 +51,16 @@ $EndDate   = "2025-06-30"
 # inside the window.
 $UploadGraceDays = 14
 
-# Web Connectivity is large: about 115 MB a day for Kenya, roughly 90 GB for
-# 2023-06-01 to 2025-06-30 (OONI file listings sampled 2026-11-05).
-# Off by default. Set to $true only after planning disk space, storage and cost.
-$IncludeWebConnectivity = $false
+# The last of those upload days has to be over. Until then, late uploads for the end of
+# the window don't exist yet, and a download that reports no error is still incomplete.
+$completeFrom = $lastDay.AddDays($UploadGraceDays + 1)
+$tooEarly = [datetime]::UtcNow.Date -lt $completeFrom
+function Write-TooEarly {
+    Write-Warning "INCOMPLETE PERIOD: $EndDate is less than $UploadGraceDays full days ago. Tests that ran by then can still be uploaded, so the last days will lack some. Use an earlier end date, or run this again on or after $($completeFrom.ToString('yyyy-MM-dd')) (UTC)."
+}
 
-$Tests = @("whatsapp", "telegram", "facebookmessenger", "signal", "tor", "psiphon", "dnscheck")
+$Tests = @("whatsapp", "telegram", "signal", "tor", "psiphon", "dnscheck")
+if ($IncludeFacebookMessenger) { $Tests += "facebookmessenger" }
 if ($IncludeWebConnectivity) { $Tests += "webconnectivity" }
 
 $includes = @()
@@ -35,13 +72,13 @@ if (-not (Get-Command aws -ErrorAction SilentlyContinue)) {
 }
 
 New-Item -ItemType Directory -Force -Path $BaseDir | Out-Null
-$env:AWS_S3_MAX_CONCURRENT_REQUESTS = "80"
 
 Write-Host "OONI Kenya download: $StartDate to $EndDate, and $UploadGraceDays more upload days; tests: $($Tests -join ', ')" -ForegroundColor Green
+if ($tooEarly) { Write-TooEarly }
 
 $failedDays = @()
-$current = Get-Date $StartDate
-$end = (Get-Date $EndDate).AddDays($UploadGraceDays)
+$current = $firstDay
+$end = $lastDay.AddDays($UploadGraceDays)
 while ($current -le $end) {
     $dateStr = $current.ToString("yyyyMMdd")
     Write-Host "-> $dateStr" -ForegroundColor Cyan
@@ -70,6 +107,8 @@ foreach ($t in $Tests) {
         Write-Host "${t}: $n files"
     }
 }
+
+if ($tooEarly) { Write-TooEarly }
 
 if ($failedDays.Count -gt 0) {
     Write-Host "`nNot complete. $($failedDays.Count) day(s) failed twice: $($failedDays -join ', ')" -ForegroundColor Red

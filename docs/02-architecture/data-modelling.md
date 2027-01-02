@@ -25,7 +25,7 @@ Bruin materializes seven layers, in dependency order:
 
 | Dimension | Grain | Status |
 |---|---|---|
-| `dim_dates` | one row per calendar date | Live, consumed. **Bounded to 2023-06-01–2025-06-30** — this is the actual constraint behind every OONI/Google-Transparency-driven mart's date coverage; widening it is a real, not-yet-scheduled data-spine change. |
+| `dim_dates` | one row per calendar date | Live, consumed. **Bounded to 2023-06-01–2025-06-30** — this is the actual constraint behind every OONI/Google-Transparency-driven mart's date coverage. The range is `start_date` to `end_date` in `Bruin/pipeline.yml`; it is widened when newer OONI data are released (`docs/03-development/adding-newer-ooni-data.md`). |
 | `dim_asn` | one row per ASN | Live, consumed (`reporting.asn_behavior_profile_mart`, joins from `features.protocol_daily_signals`). |
 | `dim_country` | one row per country | Live, but **zero external consumers today** — deliberately kept anyway (TD-59) as the canonical country-normalization dimension and the scaffolding point for multi-country expansion (TD-09). Repointed 2026-07-06 from the now-retired `int.ooni_signals` to `int.ooni_experiment_results`. |
 | `dim_censorship_confidence` | one row per confidence tier (HIGH/MEDIUM/LOW/INSUFFICIENT_DATA) | Live, consumed — the canonical confidence-bucketing reference (ADR-0001/TD-05), joined via `LEFT JOIN ... QUALIFY ROW_NUMBER()` rather than duplicated bucketing logic. |

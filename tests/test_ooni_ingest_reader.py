@@ -84,6 +84,12 @@ def case(tmp_path):
     return Case(tmp_path)
 
 
+@pytest.fixture(autouse=True)
+def variables_as_bruin_gives_them(monkeypatch):
+    monkeypatch.setenv("BRUIN_VARS", json.dumps({
+        "start_date": reader.DEFAULT_START_DATE, "end_date": reader.DEFAULT_END_DATE}))
+
+
 def load_asset():
     spec = importlib.util.spec_from_file_location("ooni_raw_under_test", ASSET)
     module = importlib.util.module_from_spec(spec)
@@ -481,15 +487,28 @@ def test_bad_file_in_a_worker_process_is_reported_too(case, plain_main):
 def test_asset_uses_one_worker_and_never_allows_bad_files(case, monkeypatch):
     asset = load_asset()
     assert asset.run_ingest is reader.run_ingest
-    assert (asset.START_DATE, asset.END_DATE) == (
-        reader.DEFAULT_START_DATE, reader.DEFAULT_END_DATE)
 
     calls = []
     monkeypatch.setattr(
         asset, "run_ingest", lambda **options: calls.append(options) or {"parquet_rows": 1})
+    monkeypatch.setenv("BRUIN_VARS", '{"start_date": "2024-01-01", "end_date": "2024-02-29"}')
     asset.materialize()
     assert calls[0]["workers"] == 1
     assert "allow_bad_files" not in calls[0]
+    # The period comes from the run, not from a constant.
+    assert (calls[0]["start_date"], calls[0]["end_date"]) == ("2024-01-01", "2024-02-29")
+
+
+@pytest.mark.parametrize("variables", [None, "", "{}", '{"start_date": "2024-01-01"}'])
+def test_asset_reads_nothing_without_a_period(monkeypatch, variables):
+    asset = load_asset()
+    monkeypatch.setattr(asset, "run_ingest", lambda **options: pytest.fail("it read files"))
+    if variables is None:
+        monkeypatch.delenv("BRUIN_VARS", raising=False)
+    else:
+        monkeypatch.setenv("BRUIN_VARS", variables)
+    with pytest.raises(RuntimeError, match="BRUIN_VARS has no .*end_date"):
+        asset.materialize()
 
 
 @pytest.mark.parametrize("folder, code", [

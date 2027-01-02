@@ -86,6 +86,34 @@ def test_lower_bound_uses_measured_fallback():
     assert "LOWER_BOUND" in est.note
 
 
+def files(*sizes_and_states):
+    return [{"bytes": size, "released": released} for size, released in sizes_and_states]
+
+
+def test_todays_figure_for_the_base_table_is_the_measured_one():
+    est = estimate(sql_asset("stg.ooni_measurements"), bq_out=bq_json(0, accuracy="LOWER_BOUND"))
+    assert est.billed_bytes == 61.5 * GIB
+    assert est.note.startswith("measured figure;")
+
+
+def test_the_measured_figure_grows_with_the_released_files(monkeypatch):
+    one = sm.growth([{"bytes": 1}]) ** -1  # the size it was measured with
+    monkeypatch.setattr(sm, "read_file_list",
+                        lambda: files((one, True), (one / 2, True), (one * 9, False)))
+    est = estimate(sql_asset("stg.ooni_measurements"), bq_out=bq_json(0, accuracy="LOWER_BOUND"))
+    assert est.billed_bytes == pytest.approx(61.5 * 1.5 * GIB)
+    assert "x 1.50 for the files added since" in est.note
+
+
+def test_an_unreadable_file_list_gives_a_warning_and_the_old_figure(monkeypatch, caplog):
+    def broken():
+        raise RuntimeError("no list")
+    monkeypatch.setattr(sm, "read_file_list", broken)
+    est = estimate(sql_asset("stg.ooni_measurements"), bq_out=bq_json(0, accuracy="LOWER_BOUND"))
+    assert est.billed_bytes == 61.5 * GIB
+    assert "may be too low" in caplog.text
+
+
 def test_lower_bound_without_measured_figure_is_not_estimated():
     est = estimate(sql_asset("marts.unknown_external"),
                    bq_out=bq_json(0, accuracy="LOWER_BOUND"))

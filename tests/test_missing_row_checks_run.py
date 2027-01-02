@@ -303,10 +303,9 @@ def test_networks_of_the_profile_mart(tables, queries):
 
 
 def test_the_six_tests_are_the_ones_the_downloader_asks_for():
-    """facebookmessenger is asked for too, but there has never been a row of it."""
+    """The two tests that are off by default are added after this list, each by its switch."""
     script = (ASSETS.parents[1] / "scripts" / "download_ooni.ps1").read_text(encoding="utf-8")
     asked_for = set(re.findall(r'"(\w+)"', re.search(r"^\$Tests = @\((.*?)\)", script, re.M).group(1)))
     query = CHECKS["stg_ooni_measurements", "every_test_has_rows_in_every_month"]
     checked = set(re.findall(r"'(\w+)'", re.search(r"UNNEST\(\[(.*?)\]\)", query).group(1)))
-    assert asked_for - checked == {"facebookmessenger"}
-    assert checked <= asked_for
+    assert checked == asked_for

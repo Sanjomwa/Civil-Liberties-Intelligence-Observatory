@@ -5,7 +5,7 @@
 
 > **This page shows which checks exist, not whether the data passed them.** A filled cell means a check has been written for that part of the pipeline. "No check" means nothing checks it yet; it is not a failure. Check coverage is not a quality score.
 
-- **34 of 40** tables, views and lookup lists have automatic checks in at least three of the six dimensions.
+- **35 of 40** tables, views and lookup lists have automatic checks in at least three of the six dimensions.
 - **Accuracy:** 1 automatic, 10 by hand. These are different kinds of check (an independent recount, agreement with OONI's own scorer, tests against the live database), not independent proofs that a result is true.
 - **Timeliness:** 1 recorded, 0 checked automatically.
 - **Inventoried:** 40 tables, views and lookup lists, plus 2 scripts that fetch the data.
@@ -53,7 +53,7 @@ The grid is generated from the `@bruin` headers in `Bruin/assets/` and the tests
 | marts (tables ready for analysis) | `marts.dim_blocking_signals` | Auto | Auto | No check | No check | No check | No check |
 | marts (tables ready for analysis) | `marts.dim_censorship_confidence` | Auto | Auto | No check | No check | No check | No check |
 | marts (tables ready for analysis) | `marts.dim_country` | Auto | Auto | Auto | No check | Auto | No check |
-| marts (tables ready for analysis) | `marts.dim_dates` | Auto | Auto | No check | No check | No check | No check |
+| marts (tables ready for analysis) | `marts.dim_dates` | Auto | Auto | Auto | No check | No check | No check |
 | marts (tables ready for analysis) | `marts.dim_measurement_quality` | Auto | Auto | No check | No check | No check | No check |
 | marts (tables ready for analysis) | `marts.dim_ooni_probe_version_accuracy` | Auto | Auto | Auto | No check | No check | No check |
 | marts (tables ready for analysis) | `marts.dim_ooni_zero_accuracy_rules` | Auto | Auto | Auto | No check | No check | No check |
